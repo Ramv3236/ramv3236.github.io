@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ram Varma — Video Editor, Graphic Designer &amp; AI Filmmaker</title>
+<meta name="description" content="Ram Varma (Rama Sai Mohith Varma Alluri) — video editor, graphic designer and AI filmmaker in Hyderabad. Ads, brand films, healthcare social design, AI UGC reels and Telugu YouTube." />
+<meta property="og:title" content="Ram Varma — 3D Portfolio" />
+<meta property="og:description" content="Ads, brand films, healthcare design, AI UGC reels and YouTube edits — with a 3D me to show you around." />
+<meta property="og:image" content="assets/og.jpg" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="theme-color" content="#0e0d0c" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%23ff5a1f%27/%3E%3Cpath d=%27M24 18l24 14-24 14z%27 fill=%27%230b0a0c%27/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=JetBrains+Mono:wght@400;600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css?v=1" />
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
+</head>
+<body>
+<!-- loader -->
+<div class="loader" id="loader" aria-hidden="true">
+  <div class="loader-tc">TC <b id="loaderTc">00:00:00:00</b></div>
+  <div class="loader-bar"><span id="loaderBar"></span></div>
+  <div class="loader-label">Rendering Ram<span class="blink">_</span></div>
+</div>
+
+<!-- 3D stage (fixed behind everything) -->
+<canvas id="stage" aria-label="Interactive 3D scene: Ram Varma with a camera and his robot sidekick Orbit"></canvas>
+<div class="bubble" id="bubble" aria-live="polite"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<!-- timeline scrubber -->
+<div class="scrubber" aria-hidden="true">
+  <div class="scrubber-code">TC <b id="tcCode">00:00:00:00</b></div>
+  <div class="scrubber-track"><div class="scrubber-ticks" id="ticks"></div><div class="scrubber-fill" id="scrubFill"></div><div class="scrubber-head" id="scrubHead"></div></div>
+  <div class="scrubber-label" id="scrubLabel">01 — HERO</div>
+</div>
+
+<header class="nav" id="nav">
+  <a href="#hero" class="logo" aria-label="Ram Varma, home">RAM<span>.</span>VARMA</a>
+  <nav class="nav-links" id="navLinks">
+    <a href="#reels">Reels</a>
+    <a href="#work">Design</a>
+    <a href="#workflow">Workflow</a>
+    <a href="#youtube">YouTube</a>
+    <a href="#instagram">Instagram</a>
+    <a href="#about">About</a>
+    <a href="#contact" class="nav-cta">Let's talk</a>
+  </nav>
+  <button class="nav-burger" id="burger" aria-label="Menu" aria-expanded="false"><span></span><span></span></button>
+</header>
+
+<main>
+  <!-- HERO -->
+  <section class="hero" id="hero" data-label="01 — HERO">
+    <video class="hero-bg" autoplay muted loop playsinline poster="assets/videos/showreel.jpg" aria-hidden="true">
+      <source src="assets/videos/showreel.mp4" type="video/mp4" />
+    </video>
+    <div class="hero-scrim"></div>
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="dot"></span>Available for freelance &amp; full-time · Hyderabad, India</p>
+      <h1 class="hero-title"><span class="line">RAM</span><span class="line accent">VARMA</span></h1>
+      <p class="hero-roles"><span>Video Editor</span><i>/</i><span>Graphic Designer</span><i>/</i><span>AI Filmmaker</span></p>
+      <p class="lede">I cut performance-marketing ads, brand films and social content, and I turn medical information into scroll-stopping carousels, posts and reels — for agencies, studios and clinics across India and the UK.</p>
+      <div class="hero-actions">
+        <a href="#reels" class="btn btn-solid">Watch the work ▸</a>
+        <a href="#contact" class="btn btn-ghost">Hire me</a>
+      </div>
+      <ul class="stats">
+        <li><b data-count="40" data-suffix="+">0</b><span>designs</span></li>
+        <li><b data-count="25" data-suffix="k+">0</b><span>reel views</span></li>
+        <li><b data-count="30" data-suffix="+">0</b><span>videos &amp; reels</span></li>
+        <li><b data-count="3">0</b><span>countries</span></li>
+      </ul>
+    </div>
+    <p class="hero-hint" id="heroHint"><span class="mouse"></span>Move your mouse — we're watching · click us · drag the frames</p>
+  </section>
+
+  <!-- CLIENTS -->
+  <section class="clients" aria-label="Clients">
+    <div class="marquee"><div class="marquee-track" id="clientTrack"></div></div>
+  </section>
+
+  <!-- SHOWREEL -->
+  <section class="section" id="showreel" data-label="02 — SHOWREEL">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div><span class="kicker">02 / Showreel</span><h2 class="sec-title">Every second<br>earns its place.</h2></div>
+        <p class="sec-sub">Showreel 2026 — 52 seconds of AI UGC ads, motion graphics, kinetic typography and healthcare design. Press play for sound.</p>
+      </div>
+      <div class="showreel reveal tilt">
+        <video id="mainReel" src="assets/videos/showreel.mp4" poster="assets/videos/showreel.jpg" controls playsinline preload="metadata"></video>
+        <div class="showreel-frame" aria-hidden="true"><span>REC ●</span><span>4K · 24FPS</span><span id="reelTc">00:00:00:00</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- REELS -->
+  <section class="section" id="reels" data-label="03 — REELS">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div><span class="kicker">03 / Cuts on the record</span><h2 class="sec-title">Reels, ads<br>&amp; edits.</h2></div>
+        <p class="sec-sub">Hover for a muted preview, click to watch with sound. Performance ads, brand films, AI UGC product reels, healthcare explainers and long-form cuts — all edited, paced and graded by me.</p>
+      </div>
+      <div class="filters reveal" id="reelFilters" role="tablist" aria-label="Filter videos"></div>
+      <div class="reel-grid" id="reelGrid"></div>
+    </div>
+  </section>
+
+  <!-- DESIGN -->
+  <section class="section" id="work" data-label="04 — DESIGN">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div><span class="kicker">04 / Design work</span><h2 class="sec-title">Frames that<br>became posts.</h2></div>
+        <p class="sec-sub">Healthcare carousels, Instagram posts, hospital banners, film posters, ad key art and YouTube thumbnails. Click any project to flip through every slide.</p>
+      </div>
+      <div class="filters reveal" id="workFilters" role="tablist" aria-label="Filter design projects"></div>
+      <div class="work-grid" id="workGrid"></div>
+    </div>
+  </section>
+
+  <!-- WORKFLOW -->
+  <section class="section workflow" id="workflow" data-label="05 — WORKFLOW">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div><span class="kicker">05 / Workflow</span><h2 class="sec-title">Human edit.<br><span class="accent">AI</span> speed.</h2></div>
+        <p class="sec-sub">Meet Orbit, my studio sidekick. Every project runs through the same pipeline: AI for scripts, ideas and generated shots — my hands and eyes for the cut, the pacing and the final polish.</p>
+      </div>
+      <div class="wf-layout">
+        <ol class="pipeline" id="pipeline"></ol>
+        <div class="orbit-space" aria-hidden="true"></div>
+      </div>
+      <div class="ai-grid" id="aiGrid"></div>
+    </div>
+  </section>
+
+  <!-- YOUTUBE -->
+  <section class="section" id="youtube" data-label="06 — YOUTUBE">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div><span class="kicker">06 / On YouTube</span><h2 class="sec-title">Telugu channels<br>I edit.</h2></div>
+        <p class="sec-sub">Long-form explainers and Shorts for a Telugu personal-finance channel, and animated moral stories for my own kids' channel. Tap any video to play it here.</p>
+      </div>
+      <div id="ytChannels"></div>
+    </div>
+  </section>
+
+  <!-- INSTAGRAM -->
+  <section class="section" id="instagram" data-label="07 — INSTAGRAM">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div><span class="kicker">07 / Live on Instagram</span><h2 class="sec-title">Pages I create<br>content for.</h2></div>
+        <p class="sec-sub">I make the reels, posts and carousels for these healthcare pages. These are some of the best-performing reels — they play right here.</p>
+      </div>
+      <div class="ig-pages reveal" id="igPages"></div>
+      <div class="ig-head"><h3>Top reels</h3><div class="ig-arrows"><button class="ig-arrow" data-dir="-1" aria-label="Scroll reels left">‹</button><button class="ig-arrow" data-dir="1" aria-label="Scroll reels right">›</button></div></div>
+      <div class="ig-reels" id="igReels"></div>
+    </div>
+  </section>
+
+  <!-- ABOUT -->
+  <section class="section about" id="about" data-label="08 — ABOUT">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div><span class="kicker">08 / About</span><h2 class="sec-title">The cut before<br>the camera.</h2></div>
+        <p class="sec-sub">A path into editing that started in professional kitchens in London and Dubai, not film school — and it shows in the plating of every frame.</p>
+      </div>
+      <div class="about-grid">
+        <div class="about-copy reveal">
+          <p>Hi, I'm <b>Rama Sai Mohith Varma Alluri</b> — Ram. I'm a video editor, graphic designer and AI filmmaker based in Hyderabad. I edit performance-marketing ads and brand films for agencies and production houses, and most of my recent design work is for healthcare: doctor-led educational reels and patient-friendly posts that explain snoring, screen time, hearing tests and dental care in a way people actually stop to read.</p>
+          <p>Before any of that, I worked in commercial kitchens and high-pressure event operations in London and at the Dubai World Trade Centre — Formula 1 Grands Prix and royal weddings included. Designing menus and shooting restaurant content between services is where the editor's eye started: pacing, presentation and what makes someone stop scrolling.</p>
+          <p>I also write Python to analyse audience-retention data, so my edits are shaped by what keeps people watching.</p>
+          <p class="langs">Speaks <b>English</b> · <b>Hindi</b> · <b>Telugu</b></p>
+        </div>
+        <div class="stat-list reveal">
+          <div class="stat-row"><span class="stat-num">3</span><span class="stat-label">Countries worked in — India, UK, UAE</span></div>
+          <div class="stat-row"><span class="stat-num">9</span><span class="stat-label">Brands, hospitals and studios served</span></div>
+          <div class="stat-row"><span class="stat-num">4</span><span class="stat-label">Instagram pages I create content for</span></div>
+          <div class="stat-row"><span class="stat-num">2</span><span class="stat-label">Telugu YouTube channels edited</span></div>
+        </div>
+      </div>
+
+      <h3 class="sub-title reveal">Experience</h3>
+      <ol class="timeline" id="timeline"></ol>
+
+      <h3 class="sub-title reveal">Toolkit</h3>
+      <div class="skills reveal" id="skills"></div>
+    </div>
+  </section>
+
+  <!-- CONTACT -->
+  <section class="section contact" id="contact" data-label="09 — CONTACT">
+    <div class="wrap reveal">
+      <span class="kicker">09 / Contact</span>
+      <h2 class="sec-title big">Let's cut<br><span class="accent">something.</span></h2>
+      <p class="sec-sub">Ads, brand films, clinic content, events — or something that doesn't have a category yet. I usually reply within a day.</p>
+      <div class="contact-actions">
+        <a class="btn btn-solid btn-lg" href="mailto:rammohith43@gmail.com">rammohith43@gmail.com</a>
+        <a class="btn btn-ghost btn-lg" href="https://wa.me/919515587761" target="_blank" rel="noopener">WhatsApp +91 95155 87761</a>
+        <a class="btn btn-ghost btn-lg" href="https://www.linkedin.com/in/mohith-varma-alluri-023133226/" target="_blank" rel="noopener">LinkedIn ↗</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="logo">RAM<span>.</span>VARMA</div>
+  <p>RAMA SAI MOHITH VARMA ALLURI — VIDEO EDITOR · DESIGNER · AI FILMMAKER — HYDERABAD, INDIA</p>
+  <div class="foot-links"><a href="mailto:rammohith43@gmail.com">Email</a><a href="tel:+919515587761">Phone</a><a href="https://www.linkedin.com/in/mohith-varma-alluri-023133226/" target="_blank" rel="noopener">LinkedIn</a><a href="#hero">Top ↑</a></div>
+  <p class="credit">© 2026 Ram Varma · Ram &amp; Orbit modelled &amp; animated in Blender · rendered live with three.js</p>
+</footer>
+
+<!-- video modal -->
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Video player" hidden>
+  <div class="modal-inner" id="modalInner">
+    <button class="modal-close" id="modalClose" aria-label="Close">Close ✕</button>
+    <div id="modalContent"></div>
+    <div class="modal-cap" id="modalCap"></div>
+  </div>
+</div>
+
+<!-- design lightbox -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Project viewer" hidden>
+  <button class="lb-close" aria-label="Close">✕</button>
+  <button class="lb-arrow lb-prev" aria-label="Previous slide">‹</button>
+  <figure class="lb-stage"><img id="lbImg" alt="" /><figcaption><span id="lbTitle"></span><span id="lbCount"></span></figcaption></figure>
+  <button class="lb-arrow lb-next" aria-label="Next slide">›</button>
+  <div class="lb-thumbs" id="lbThumbs"></div>
+</div>
+
+<script src="app.js?v=1"></script>
+<script type="module" src="scene.js?v=1"></script>
+</body>
+</html>
