@@ -1,419 +1,297 @@
 /* ============================================================
-   Ram Varma — 3D stage
-   Ram (Blender avatar) + Orbit (robot sidekick), floating reel ring,
-   particles, mouse tracking, blinking, section-driven choreography.
+   Ram Varma, 3D stage
+   Ram floats in front of his name. Scrolling sends his work flying past.
+   Orbit appears in Workflow; both come back for Contact.
    ============================================================ */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
-const canvas = document.getElementById("stage");
-const loaderEl = document.getElementById("loader");
-const loaderBar = document.getElementById("loaderBar");
-const loaderTc = document.getElementById("loaderTc");
-const bubble = document.getElementById("bubble");
+const canvas = document.getElementById("stage"), bubble = document.getElementById("bubble"), tag = document.getElementById("cursorTag");
+const hero = document.getElementById("hero"), contact = document.getElementById("contact"), orbitSpace = document.getElementById("orbitSpace"), workflow = document.getElementById("workflow");
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const hideLoader = () => loaderEl.classList.add("done");
-setTimeout(hideLoader, 15000); // never block the page
+const small = () => innerWidth < 760;
 
 let renderer;
-try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
-} catch (e) {
-  console.warn("WebGL unavailable", e); canvas.remove(); hideLoader(); throw e;
-}
-const isMobile = () => innerWidth < 860;
-renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile() ? 1.6 : 2));
-renderer.setSize(innerWidth, innerHeight, false);
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" }); }
+catch (e) { canvas.remove(); document.documentElement.classList.add("no-3d"); throw e; }
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.05;
 
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.55;
+scene.environmentIntensity = 0.5;
+const CAM_Z = 10, camera = new THREE.PerspectiveCamera(30, 1, 0.1, 80);
+camera.position.z = CAM_Z;
+scene.add(new THREE.HemisphereLight(0xffffff, 0xcfc8ee, 0.75));
+const key = new THREE.DirectionalLight(0xffffff, 1.85); key.position.set(-4, 6, 6); scene.add(key);
+const rim = new THREE.DirectionalLight(0xa48bff, 1.6); rim.position.set(6, 2, -4); scene.add(rim);
 
-const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 100);
-const CAM_Z = 10;
-camera.position.set(0, 0, CAM_Z);
-
-// lights
-scene.add(new THREE.HemisphereLight(0xfff4ea, 0x1d1630, 0.7));
-const key = new THREE.DirectionalLight(0xffe2cc, 2.4); key.position.set(-4, 5, 6); scene.add(key);
-const rimL = new THREE.DirectionalLight(0xff6a2a, 2.2); rimL.position.set(-6, 2, -4); scene.add(rimL);
-const rimR = new THREE.DirectionalLight(0x8b5cf6, 2.6); rimR.position.set(6, 3, -3); scene.add(rimR);
-const fill = new THREE.PointLight(0x46f0e6, 6, 12, 2); fill.position.set(3, -1, 4); scene.add(fill);
-
-/* ---------------------------------------------------------- helpers */
-const halfH = () => Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * CAM_Z; // visible half height at z=0
-const ndcToWorld = (x, y) => new THREE.Vector3(x * halfH() * camera.aspect, y * halfH(), 0);
-const damp = (a, b, k, dt) => THREE.MathUtils.lerp(a, b, 1 - Math.exp(-k * dt));
+const HH = Math.tan(THREE.MathUtils.degToRad(15)) * CAM_Z; // half the visible height at z = 0
+function resize() {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(devicePixelRatio, small() ? 1.6 : 2));
+  renderer.setSize(innerWidth, innerHeight, false);
+}
+addEventListener("resize", resize); resize();
+const { lerp, clamp, smoothstep } = THREE.MathUtils;
+const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
 const rand = (a, b) => a + Math.random() * (b - a);
 
-function radialTexture(inner, outer) {
-  const c = document.createElement("canvas"); c.width = c.height = 128;
-  const g = c.getContext("2d"), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, inner); gr.addColorStop(1, outer);
-  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+/* -------------------------------------------------------- characters */
+const gltf = new GLTFLoader();
+function character(g, height) {
+  const model = g.scene, box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  const inner = new THREE.Group(), wrap = new THREE.Group();
+  model.position.sub(c); inner.add(model); inner.scale.setScalar(height / s.y); wrap.add(inner); wrap.visible = false; scene.add(wrap);
+  const meshes = [], bones = {};
+  model.traverse(o => { if (o.isMesh) { meshes.push(o); o.frustumCulled = false; } bones[o.name] = o; });
+  return { model, wrap, inner, meshes, bones, clips: g.animations, grow: 0 };
 }
-const dotTex = radialTexture("rgba(255,255,255,1)", "rgba(255,255,255,0)");
+let ram, orbit, mixer, actions = {}, current;
+function play(name, once) {
+  const a = actions[name]; if (!a || (a === current && !once)) return;
+  a.reset().setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = once;
+  if (current && current !== a) a.crossFadeFrom(current, .35, false);
+  a.play(); current = a;
+}
+/* Joint angles are given in the model's own axes (x right, y up, z forward),
+   measured from the standing rest pose, so poses read the same for every joint. */
+const JOINT = { Spine: "Spine", Chest: "Spine2", Neck: "Neck", Head: "Head", EyeL: "LEye", EyeR: "REye",
+  ShoulderL: "L_UpperArm", ElbowL: "L_Forearm", HandL: "L_Hand", ShoulderR: "R_UpperArm", ElbowR: "R_Forearm", HandR: "R_Hand",
+  LegL: "L_Thigh", KneeL: "L_Calf", FootL: "L_Foot", LegR: "R_Thigh", KneeR: "R_Calf", FootR: "R_Foot" };
+const E = new THREE.Euler(), Q = new THREE.Quaternion();
+function rigRam() {
+  ram.model.updateMatrixWorld(true);
+  const base = ram.model.getWorldQuaternion(new THREE.Quaternion()).invert();
+  ram.j = {};
+  for (const k in JOINT) {
+    const o = ram.bones["Bip01_" + JOINT[k]], up = base.clone().multiply(o.parent.getWorldQuaternion(new THREE.Quaternion()));
+    ram.j[k] = { o, up, down: up.clone().invert().normalize(), rest: o.quaternion.clone() };
+  }
+  // finger joints: each remembers its rest pose and the hinge axis that closes the hand
+  ram.fingers = [];
+  for (const side of ["L", "R"]) for (let f = 1; f <= 4; f++) ["", "1", "2"].forEach((seg, k) => {
+    const o = ram.bones[`Bip01_${side}_Finger${f}${seg}`]; if (!o) return;
+    const up = base.clone().multiply(o.parent.getWorldQuaternion(new THREE.Quaternion())), at = o.getWorldPosition(new THREE.Vector3());
+    const hand = ram.bones[`Bip01_${side}_Hand`], palm = hand.getWorldPosition(new THREE.Vector3());
+    const a = ram.bones[`Bip01_${side}_Finger1`].getWorldPosition(new THREE.Vector3()), b = ram.bones[`Bip01_${side}_Finger4`].getWorldPosition(new THREE.Vector3());
+    const hinge = a.sub(b).normalize().applyQuaternion(base); // knuckle line, index to little finger
+    ram.fingers.push({ o, side, f, k, up, down: up.clone().invert().normalize(), rest: o.quaternion.clone(), hinge });
+  });
+  ram.face = ram.meshes.filter(m => m.morphTargetDictionary);
+  ram.meshes.forEach(m => { m.material.envMapIntensity = .8; });
+  morph("AK_44_MouthSmileLeft", .55); morph("AK_45_MouthSmileRight", .55);
+  ram.blinkT = 2; ram.blink = 0;
+}
+const morph = (n, v) => ram.face.forEach(m => { m.morphTargetInfluences[m.morphTargetDictionary[n]] = v; });
+function turn(k, x, y, z) { const j = ram.j[k]; j.o.quaternion.copy(j.down).multiply(Q.setFromEuler(E.set(x, y, z))).multiply(j.up).multiply(j.rest); }
 
-/* ---------------------------------------------------------- loading */
-const manager = new THREE.LoadingManager();
-let fakeTc = 0;
-manager.onProgress = (url, done, total) => {
-  const p = done / total; loaderBar.style.width = (p * 100).toFixed(0) + "%";
-  fakeTc += 7; loaderTc.textContent = `00:00:${String(Math.floor(fakeTc / 24) % 60).padStart(2, "0")}:${String(fakeTc % 24).padStart(2, "0")}`;
+/* close: 0 = open hand, 1 = fist */
+function curl(side, close) {
+  ram.fingers.forEach(g => { if (g.side !== side) return;
+    const v = typeof close === "function" ? close(g.f) : close;
+    g.o.quaternion.copy(g.down).multiply(Q.setFromAxisAngle(g.hinge, v * [1.1, 1.35, .9][g.k] * CURL[side])).multiply(g.up).multiply(g.rest); });
+}
+const CURL = { L: 1, R: -1 };
+
+/* Two poses: falling backwards (hero), waving (contact). [x, y, z] per joint */
+const POSE = {
+  fall: { Spine: [-.12, .12, -.08], Chest: [-.1, .12, -.08], Neck: [.12, 0, -.06], ShoulderL: [-.2, 0, 1.95], ElbowL: [-.25, 0, .35], HandL: [0, 0, .2], ShoulderR: [-.35, 0, .12], ElbowR: [-.75, 0, .1], HandR: [.25, 0, 0],
+          LegL: [-1.2, 0, .3], KneeL: [.95, 0, 0], FootL: [.25, 0, 0], LegR: [-.4, 0, -.16], KneeR: [.85, 0, 0], FootR: [.45, 0, 0] },
+  wave: { Spine: [0, 0, .04], Chest: [0, 0, .04], Neck: [0, 0, .04], ShoulderL: [-.15, 0, -.45], ElbowL: [-.6, 0, -.1], HandL: [0, 0, 0], ShoulderR: [-.25, 0, -1.25], ElbowR: [-.35, 0, -1.05], HandR: [0, 0, 0],
+          LegL: [-.55, 0, .12], KneeL: [1.05, 0, 0], FootL: [.35, 0, 0], LegR: [.05, 0, -.1], KneeR: [.3, 0, 0], FootR: [.4, 0, 0] },
 };
-const draco = new DRACOLoader(manager).setDecoderPath("vendor/three/addons/libs/draco/gltf/");
-const gltfLoader = new GLTFLoader(manager).setDRACOLoader(draco);
-const texLoader = new THREE.TextureLoader(manager);
-const loadGLB = url => new Promise((res, rej) => gltfLoader.load(url, res, undefined, rej));
-
-/* ---------------------------------------------------------- character factory */
-function makeCharacter(gltf, glowColor) {
-  const model = gltf.scene;
-  const box = new THREE.Box3().setFromObject(model);
-  const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
-  const inner = new THREE.Group(), wrap = new THREE.Group(), tilt = new THREE.Group();
-  inner.add(model);
-  model.position.sub(center);                      // centre model at origin
-  inner.scale.setScalar(1 / size.y);               // height = 1 unit
-  tilt.add(inner); wrap.add(tilt); scene.add(wrap);
-  // floor glow
-  const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25), new THREE.MeshBasicMaterial({ map: radialTexture(glowColor, "rgba(0,0,0,0)"), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-  glow.rotation.x = -Math.PI / 2; glow.position.y = -0.5; wrap.add(glow);
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.55), new THREE.MeshBasicMaterial({ map: radialTexture("rgba(0,0,0,.55)", "rgba(0,0,0,0)"), transparent: true, depthWrite: false }));
-  shadow.rotation.x = -Math.PI / 2; shadow.position.y = -0.495; wrap.add(shadow);
-
-  const meshes = []; model.traverse(o => { if (o.isMesh) { meshes.push(o); o.frustumCulled = false; } });
-  const mixer = new THREE.AnimationMixer(model);
-  const actions = {}; gltf.animations.forEach(c => actions[c.name] = mixer.clipAction(c));
-  const ch = { model, wrap, tilt, inner, glow, meshes, mixer, actions, current: null, after: null,
-    pos: new THREE.Vector3(3, -6, 0), h: 0.01, ry: 0 };
-  mixer.addEventListener("finished", e => { if (e.action === ch.current && ch.after) play(ch, ch.after); });
-  return ch;
-}
-function play(ch, name, { once = false, after = "Idle", fade = 0.35 } = {}) {
-  const a = ch.actions[name]; if (!a) return;
-  if (ch.current === a && !once) return;
-  a.reset(); a.enabled = true; a.setEffectiveTimeScale(1); a.setEffectiveWeight(1);
-  a.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity); a.clampWhenFinished = once;
-  if (ch.current && ch.current !== a) a.crossFadeFrom(ch.current, fade, false);
-  a.play(); ch.current = a; ch.after = once ? after : null;
+/* Hands are always busy: the high hand waves then opens and closes, the low hand
+   reaches after the cursor, and fingers ripple. */
+function poseRam(mix, t) {
+  let n = 0;
+  const still = reduceMotion, cyc = (t % 6.5) / 6.5;
+  const wave = still ? 0 : smoothstep(cyc, .02, .12) * (1 - smoothstep(cyc, .42, .54)); // a wave every 6.5 s
+  const add = still ? {} : {
+    ShoulderL: [Math.sin(t * 1.1) * .12, 0, Math.sin(t * .9) * .16 + look.y * .12 - wave * .15],
+    ElbowL: [Math.sin(t * 1.3 + 1) * .16, 0, Math.sin(t * 7) * .38 * wave + Math.sin(t * 1.2) * .1],
+    HandL: [Math.sin(t * 1.6) * .22, 0, Math.sin(t * 7 - .7) * .42 * wave + Math.sin(t * 1.4 + 2) * .16],
+    ShoulderR: [Math.sin(t * 1.05 + 2) * .18 - look.y * .18, 0, Math.sin(t * .85 + 1) * .18 + look.x * .22],
+    ElbowR: [Math.sin(t * 1.5 + 3) * .24 - look.y * .15, 0, Math.sin(t * 1.1) * .14],
+    HandR: [Math.sin(t * 1.9 + 1) * .3, Math.sin(t * 1.3) * .2, Math.sin(t * 1.7) * .2],
+  };
+  const hi = Math.sin(t * 5.2);
+  const cont = still ? {} : { // contact: right hand waves without stopping, left hand talks
+    ElbowR: [0, 0, hi * .34], HandR: [0, 0, Math.sin(t * 5.2 - .8) * .4], ShoulderR: [0, 0, Math.sin(t * .9) * .08],
+    ShoulderL: [Math.sin(t * 1.2) * .16, 0, Math.sin(t) * .1], ElbowL: [Math.sin(t * 1.7) * .28, 0, 0], HandL: [Math.sin(t * 2.1) * .3, 0, Math.sin(t * 1.6) * .2],
+  };
+  for (const j in POSE.fall) {
+    const a = POSE.fall[j], b = POSE.wave[j], x = (mix ? cont : add)[j] || [0, 0, 0]; n++;
+    const d = still ? 0 : Math.sin(t * (.7 + n * .05) + n * 1.7) * (/Leg|Knee/.test(j) ? .09 : .03);
+    turn(j, lerp(a[0], b[0], mix) + d + x[0], lerp(a[1], b[1], mix) + x[1], lerp(a[2], b[2], mix) + d * .5 + x[2]);
+  }
+  const ripple = (phase, lo, up) => f => lo + (up - lo) * (.5 + .5 * Math.sin((still ? 0 : t * 2.2) - f * .55 + phase));
+  const grab = still ? 0 : smoothstep(cyc, .58, .68) * (1 - smoothstep(cyc, .78, .9)); // high hand closes, then opens
+  if (mix) { curl("R", ripple(0, 0, .12)); curl("L", ripple(1, .15, .55)); }
+  else { curl("L", f => Math.max(grab * .8, ripple(0, .02, .3)(f) * (1 - wave))); curl("R", ripple(2, .08, .6)); }
 }
 
-/* ---------------------------------------------------------- layouts (NDC x,y = model centre, h = fraction of viewport height) */
-const L = {
-  desk: {
-    hero:     { ram: { x: .56, y: -.07, h: .74, ry: -.28 }, orbit: { x: .84, y: .34, h: .28, ry: -.55 } },
-    workflow: { ram: { x: .92, y: -.66, h: .24, ry: -.6 },  orbit: { anchor: ".orbit-space", h: .62, ry: -.35 } },
-    contact:  { ram: { x: .50, y: -.10, h: .78, ry: -.32 }, orbit: { x: .84, y: .32, h: .28, ry: -.6 } },
-    rest:     { ram: { x: .89, y: -.64, h: .28, ry: -.6 },  orbit: { x: .77, y: -.44, h: .13, ry: -.5 } },
-  },
-  mob: {
-    hero:     { ram: { x: -.1, y: .47, h: .40, ry: .15 }, orbit: { x: .58, y: .62, h: .16, ry: -.4 } },
-    workflow: { ram: { x: .80, y: -.74, h: .19, ry: -.5 }, orbit: { anchor: ".orbit-space", h: .38, ry: -.2 } },
-    contact:  { ram: { x: .72, y: -.70, h: .24, ry: -.5 }, orbit: { x: .45, y: -.66, h: .12, ry: -.3 } },
-    rest:     { ram: { x: .80, y: -.74, h: .19, ry: -.5 }, orbit: { x: .52, y: -.72, h: .09, ry: -.3 } },
-  },
-};
-function targetFor(who, section) {
-  const set = isMobile() ? L.mob : L.desk;
-  let t = (set[section] || set.rest)[who];
-  if (t.anchor) {
-    const el = document.querySelector(t.anchor), r = el?.getBoundingClientRect();
-    if (!r || r.bottom < innerHeight * .15 || r.top > innerHeight * .85) t = set.rest[who];
-    else {
-      const cx = (r.left + r.width / 2) / innerWidth * 2 - 1, cy = -((r.top + r.height / 2) / innerHeight * 2 - 1);
-      t = { x: cx, y: cy, h: Math.min(t.h, r.height / innerHeight * .95), ry: t.ry };
+/* ------------------------------------------------------ flying work */
+const bend = { value: 0 };
+const cards = [];
+function buildCards() {
+  const { videos, projects } = window.SITE_DATA, list = [];
+  const vids = videos.map(v => ({ kind: "Play", img: `assets/${v.src}.jpg`, open: () => window.openVideo(`assets/${v.src}.mp4`, `${v.title}, ${v.cat}`, v.wide) }));
+  const pro = projects.map((p, i) => ({ kind: "View", img: p.wide ? p.slides[0] : p.thumbs[0], open: () => window.openProject(i) }));
+  const lead = [3, 6, 5, 1, 4, 0, 10, 12, 7, 2, 9, 8, 13, 11];
+  for (let i = 0; i < 14; i++) { list.push(vids[lead[i]]); if (pro[i]) list.push(pro[i]); }
+  const tex = new THREE.TextureLoader();
+  list.forEach((d, i) => {
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, side: THREE.DoubleSide,
+      uniforms: { map: { value: null }, ratio: { value: .6 }, alpha: { value: 0 }, bend, phase: { value: i * 1.3 }, hot: { value: 0 } },
+      vertexShader: `varying vec2 vUv; uniform float bend, phase;
+        void main(){ vUv = uv; vec3 p = position; p.z += sin(uv.x*3.14159 + phase)*(.10+bend*.35) + sin(uv.y*3.14159 + phase*.7)*(.13+bend*.5); gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.); }`,
+      fragmentShader: `varying vec2 vUv; uniform sampler2D map; uniform float ratio, alpha, hot;
+        void main(){ vec2 s = vec2(ratio,1.), q = abs((vUv-.5)*s)-(s*.5-.045); float d = length(max(q,0.))+min(max(q.x,q.y),0.)-.045;
+          float a = 1.-smoothstep(-fwidth(d),0.,d); if(a*alpha<.02) discard; vec2 u = gl_FrontFacing ? vUv : vec2(1.-vUv.x, vUv.y);
+          vec3 c = mix(texture2D(map,u).rgb*(1.+hot*.08), vec3(.62,.6,.7), smoothstep(-.012,-.004,d)*.45); gl_FragColor = vec4(c, a*alpha); 
+          #include <colorspace_fragment>
+        }`,
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 16, 16), mat); m.visible = false; scene.add(m);
+    tex.load(d.img, t => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; mat.uniforms.map.value = t; const r = t.image.width / t.image.height; mat.uniforms.ratio.value = r; const h = (r > 1.2 ? 1.25 : 1.75) * (small() ? .7 : 1); m.scale.set(h * r, h, 1); });
+    const a = i * 2.39996 + .5;
+    cards.push({ m, d, a, rad: 1.55 + (i % 3) * .5, z0: -5 - i * 1.75, tilt: [Math.sin(i * 2.1) * .35, Math.cos(i * 1.7) * .5, Math.sin(i * 3.3) * .45], hot: 0 });
+  });
+}
+function updateCards(p, t, vel, dt) {
+  bend.value = damp(bend.value, clamp(Math.abs(vel) * 5, 0, 1), 5, dt);
+  const k = smoothstep(p, .08, .3), travel = clamp((p - .08) / .92, 0, 1) * (5 + cards.length * 1.75 + 9);
+  const sx = clamp(camera.aspect * .78, .52, 1.5);
+  cards.forEach((c, i) => {
+    const z = c.z0 + travel, u = c.m.material.uniforms;
+    const al = k * smoothstep(z, -24, -13) * (1 - smoothstep(z, 6.6, 8));
+    c.m.visible = al > .02 && !!u.map.value && z < 8.5; if (!c.m.visible) return;
+    const a = c.a + z * .035, out = 1 + Math.max(0, z + 2) * .13, spin = reduceMotion ? 0 : Math.sin(t * .6 + i) * .08;
+    c.m.position.set(Math.cos(a) * c.rad * sx * 1.25 * out, Math.sin(a) * c.rad * .95 * out, z);
+    c.m.rotation.set(c.tilt[0] + spin, c.tilt[1] - z * .02, c.tilt[2] + spin + z * .02);
+    c.hot = damp(c.hot, c === hovered ? 1 : 0, 10, dt); u.hot.value = c.hot; u.alpha.value = al;
+  });
+}
+
+/* ---------------------------------------------------- pointer + picking */
+const ptr = { x: 0, y: 0, px: 0, py: 0, on: false }, look = { x: 0, y: 0 };
+let hovered = null, drag = null, spinV = 0, spinA = 0, overRam = false;
+const ray = new THREE.Raycaster();
+const pick = objs => { ray.setFromCamera(new THREE.Vector2(ptr.x, ptr.y), camera); return ray.intersectObjects(objs, false)[0]; };
+const setPtr = e => { ptr.x = e.clientX / innerWidth * 2 - 1; ptr.y = 1 - e.clientY / innerHeight * 2; ptr.px = e.clientX; ptr.py = e.clientY; ptr.target = e.target; ptr.on = true; };
+const free = el => el?.closest?.("#hero,#contact,#workflow") && !el.closest("a,button,li,.modal,.lightbox");
+function probe() {
+  hovered = null; overRam = false;
+  if (!ptr.on || !ram || !free(ptr.target)) return;
+  const hit = pick([...cards.filter(c => c.m.visible && c.m.material.uniforms.alpha.value > .5 && c.m.position.z < 7).map(c => c.m), ...(ram.wrap.visible ? ram.meshes : []), ...(orbit.wrap.visible ? orbit.meshes : [])]);
+  if (!hit) return;
+  hovered = cards.find(c => c.m === hit.object) || null;
+  overRam = hovered ? false : ram.meshes.includes(hit.object) ? "ram" : "orbit";
+}
+addEventListener("pointermove", e => { setPtr(e); if (drag) { const dx = e.clientX - drag.x; drag.x = e.clientX; drag.d += Math.abs(dx); spinA += dx * .009; spinV = dx * .5; } }, { passive: true });
+addEventListener("pointerdown", e => { setPtr(e); probe(); if (overRam === "ram" && e.pointerType === "mouse") drag = { x: e.clientX, d: 0 }; });
+addEventListener("pointerup", () => { setTimeout(() => { drag = null; }); });
+document.addEventListener("pointerleave", () => { ptr.on = false; });
+addEventListener("click", e => {
+  if (!free(e.target)) return;
+  setPtr(e); probe();
+  if (hovered) return hovered.d.open();
+  if (overRam === "ram" && !(drag?.d > 6)) { spinV = 9; say(ram, ramLines[n1++ % ramLines.length]); }
+  if (overRam === "orbit") { play(Math.random() < .5 ? "Jump" : "Hello", true); say(orbit, orbitLines[n2++ % orbitLines.length]); }
+});
+let n1 = 0, n2 = 0, who = null, sayT = 0;
+const ramLines = ["Hey, I'm Ram. Scroll, my work is behind me.", "That tickles.", "Rolling, and action!", "Want an edit like that?"];
+const orbitLines = ["Beep. I do the prompts, Ram does the taste.", "Rendering happiness: 100%.", "Dance break!"];
+function say(ch, text) { bubble.textContent = text; who = ch; sayT = 3.2; bubble.classList.add("show"); }
+const v3 = new THREE.Vector3();
+function placeBubble(dt) {
+  if (!who) return; sayT -= dt;
+  if (sayT <= 0 || !who.wrap.visible) { bubble.classList.remove("show"); if (sayT < -.4) who = null; return; }
+  (who === ram ? ram.bones.Bip01_Head : orbit.bones.Neck).getWorldPosition(v3); v3.y += who === ram ? .85 : .5; v3.project(camera);
+  const x = clamp((v3.x + 1) / 2 * innerWidth - bubble.offsetWidth / 2, 12, innerWidth - bubble.offsetWidth - 12), y = Math.max((1 - v3.y) / 2 * innerHeight - bubble.offsetHeight, 74);
+  bubble.style.transform = `translate(${x}px,${y}px)`;
+}
+
+/* ------------------------------------------------------------- frame */
+const clock = new THREE.Clock();
+let P = 0, lastP = 0, time = 0, frame = 0, shown = true;
+function update(dt) {
+  time += dt;
+  const raw = window.__heroP || 0; P = reduceMotion ? raw : damp(P, raw, 9, dt);
+  const vel = (P - lastP) / Math.max(dt, .001); lastP = P;
+  const h = hero.getBoundingClientRect(), c = contact.getBoundingClientRect(), w = workflow.getBoundingClientRect();
+  const heroOn = h.bottom > 0, conOn = c.top < innerHeight, wfOn = w.bottom > 0 && w.top < innerHeight;
+  if (!heroOn && !conOn && !wfOn) { if (shown) { renderer.clear(); shown = false; } tag.classList.remove("show"); hovered = null; return; }
+  shown = true;
+  look.x = damp(look.x, ptr.on ? ptr.x : 0, 4, dt); look.y = damp(look.y, ptr.on ? ptr.y : 0, 4, dt);
+  const float = reduceMotion ? 0 : time, sm = small();
+
+  // Ram
+  ram.wrap.visible = heroOn || conOn;
+  if (ram.wrap.visible) {
+    ram.grow = damp(ram.grow, 1, 3.5, dt);
+    if (!drag) { spinA += spinV * dt; spinV *= Math.exp(-1.8 * dt); const full = Math.round(spinA / (Math.PI * 2)) * Math.PI * 2; if (Math.abs(spinV) < 1) spinA = damp(spinA, full, 2, dt); }
+    const W = ram.wrap;
+    if (heroOn) {
+      poseRam(0, float);
+      const q = smoothstep(P, .05, .35), leave = -Math.min(0, h.bottom - innerHeight) / innerHeight * 2 * HH;
+      const s = lerp(sm ? 3.05 : 5.1, sm ? 2.4 : 3.8, q) * (.2 + .8 * ram.grow);
+      W.scale.setScalar(s);
+      W.position.set(lerp(sm ? 0 : -.18, 0, q) + look.x * .12, lerp(sm ? .25 : .02, 0, q) + Math.sin(float * .8) * .07 + look.y * .08 + leave + (1 - ram.grow) * 3, 0);
+      W.rotation.set(-.22 - look.y * .12 + P * .5, .38 + look.x * .25 + spinA, .92 + Math.sin(float * .5) * .05 - P * 1.5, "ZXY");
+    } else {
+      poseRam(1, float);
+      const y = -(c.top + c.height * (sm ? .345 : .5) - innerHeight / 2) / innerHeight * 2 * HH;
+      W.scale.setScalar(sm ? 2.05 : 3.75);
+      W.position.set(sm ? -.1 : -.45, y + Math.sin(float * .9) * .08, 0);
+      W.rotation.set(.04 - look.y * .1, .15 + look.x * .35 + spinA, .1 + Math.sin(float * .6) * .05, "ZXY");
+    }
+    const hx = clamp(look.x * .6, -.55, .55), hy = clamp(-look.y * .35, -.3, .3);
+    turn("Head", hy + (heroOn ? .1 : 0), hx, heroOn ? -.2 : 0);
+    turn("EyeL", hy * .5, hx * .45, 0); turn("EyeR", hy * .5, hx * .45, 0);
+    ram.blinkT -= dt; if (ram.blinkT <= 0) { ram.blink = .18; ram.blinkT = rand(2, 5); } ram.blink -= dt;
+    const lid = ram.blink > 0 ? 1 - Math.abs(ram.blink - .09) / .09 : 0;
+    morph("AK_09_EyeBlinkLeft", lid); morph("AK_10_EyeBlinkRight", lid);
+  }
+
+  // Orbit
+  orbit.wrap.visible = wfOn || conOn;
+  if (orbit.wrap.visible) {
+    mixer.update(reduceMotion ? 0 : dt);
+    if (wfOn && !conOn) {
+      const r = orbitSpace.getBoundingClientRect(), s = r.height / innerHeight * 2 * HH;
+      orbit.wrap.scale.setScalar(Math.min(s, r.width / innerHeight * 2 * HH * 1.05) * .92);
+      orbit.wrap.position.set(((r.left + r.width / 2) / innerWidth * 2 - 1) * HH * camera.aspect, (1 - (r.top + r.height / 2) / innerHeight * 2) * HH + Math.sin(float * 1.4) * .06, 0);
+      orbit.wrap.rotation.set(-look.y * .15, -.25 + look.x * .5, 0);
+    } else {
+      orbit.wrap.scale.setScalar(sm ? 1.0 : 1.45);
+      const y = -(c.top + c.height * (sm ? .17 : .3) - innerHeight / 2) / innerHeight * 2 * HH;
+      orbit.wrap.position.set((sm ? .62 : .5) * HH * camera.aspect, y + Math.sin(float * 1.4) * .1, -.5);
+      orbit.wrap.rotation.set(0, -.45 + look.x * .4, -.12);
     }
   }
-  if (section === "hero") { // ride up with the hero as it scrolls away
-    const p = window.__heroProgress || 0;
-    t = { ...t, y: t.y + p * 1.2 };
-  }
-  return t;
-}
-
-/* ---------------------------------------------------------- state */
-const pointer = new THREE.Vector2(0, 0), pointerSmooth = new THREE.Vector2();
-let pointerPx = { x: innerWidth / 2, y: innerHeight / 2 }, hasPointer = false;
-let section = "hero";
-let ram, orbit, ring, particles;
-const clock = new THREE.Clock();
-
-/* ---------------------------------------------------------- floating reel ring (hero) */
-function buildRing() {
-  const vids = (window.SITE_DATA?.videos || []).filter(v => !v.wide).slice(0, 10);
-  const group = new THREE.Group(); scene.add(group);
-  const spin = new THREE.Group(); group.add(spin);
-  const n = vids.length, frames = [];
-  const fh = 0.30, fw = fh * 9 / 16, R = 0.78;
-  const plane = new THREE.PlaneGeometry(fw, fh), border = new THREE.PlaneGeometry(fw * 1.07, fh * 1.04);
-  vids.forEach((v, i) => {
-    const tex = texLoader.load(`assets/${v.src}.jpg`); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-    const a = (i / n) * Math.PI * 2;
-    const holder = new THREE.Group();
-    holder.position.set(Math.sin(a) * R, Math.sin(a * 2) * 0.06, Math.cos(a) * R);
-    holder.rotation.y = a;
-    const pic = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, transparent: true }));
-    const edge = new THREE.Mesh(border, new THREE.MeshBasicMaterial({ color: i % 2 ? 0x8b5cf6 : 0xff5a1f, side: THREE.DoubleSide, transparent: true, opacity: .9 }));
-    edge.position.z = -0.002;
-    holder.add(edge, pic); spin.add(holder);
-    pic.userData = { video: v, holder }; frames.push(pic);
-  });
-  group.rotation.x = 0.16;
-  return { group, spin, frames, vel: reduceMotion ? 0 : 0.18, drag: null, opacity: 1 };
-}
-
-/* ---------------------------------------------------------- particles */
-function buildParticles() {
-  const count = isMobile() ? 220 : 520;
-  const g = new THREE.BufferGeometry(), pos = new Float32Array(count * 3), col = new Float32Array(count * 3), spd = new Float32Array(count);
-  const palette = [new THREE.Color(0xff5a1f), new THREE.Color(0x8b5cf6), new THREE.Color(0x46f0e6), new THREE.Color(0xede7da)];
-  for (let i = 0; i < count; i++) {
-    pos[i * 3] = rand(-9, 9); pos[i * 3 + 1] = rand(-5, 5); pos[i * 3 + 2] = rand(-6, 2);
-    const c = palette[i % 4]; col.set([c.r, c.g, c.b], i * 3); spd[i] = rand(.05, .25);
-  }
-  g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-  const m = new THREE.PointsMaterial({ size: 0.06, map: dotTex, vertexColors: true, transparent: true, opacity: .7, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
-  const pts = new THREE.Points(g, m); scene.add(pts);
-  return { pts, spd };
-}
-
-/* ---------------------------------------------------------- ram-specific rig bits */
-function rigRam(ch) {
-  const get = n => ch.model.getObjectByName(n);
-  ch.head = get("Head");
-  ch.eyes = ["EyeL", "EyeR"].map(get).filter(Boolean);
-  ch.pupils = ["PupilL", "PupilR"].map(get).filter(Boolean).map(o => ({ o, rest: o.position.clone() }));
-  ch.brows = ["BrowL", "BrowR"].map(get).filter(Boolean).map(o => ({ o, rest: o.position.clone() }));
-  const rec = get("RecLight"); ch.rec = rec?.material;
-  if (ch.rec) { ch.rec = ch.rec.clone(); rec.material = ch.rec; }
-  const beard = get("Beard"); if (beard) beard.visible = false;
-  ch.headRot = new THREE.Vector2();
-  ch.blinkT = rand(1.5, 3.5); ch.blink = 0;
-}
-function rigOrbit(ch) {
-  const get = n => ch.model.getObjectByName(n);
-  ch.optics = ["OpticL", "OpticR"].map(get).filter(Boolean).map(o => ({ o, rest: o.scale.clone() }));
-  ch.beacon = get("Beacon"); ch.beaconRest = ch.beacon?.scale.clone();
-  ch.blinkT = rand(2, 4); ch.blink = 0;
-}
-
-/* ---------------------------------------------------------- speech bubble */
-const lines = {
-  hero:      ["ram", "Hey, I'm Ram 👋 — editor, designer, AI filmmaker."],
-  showreel:  ["ram", "52 seconds. Every frame earned its place."],
-  reels:     ["ram", "Hover a reel for a preview — click for sound."],
-  work:      ["ram", "Click any project to flip through every slide."],
-  workflow:  ["orbit", "Beep boop! ChatGPT, Claude, Higgsfield & Google Flow — my AI crew."],
-  youtube:   ["ram", "Telugu finance explainers + my kids' cartoon channel."],
-  instagram: ["ram", "These clinic reels pulled 25k+ views."],
-  about:     ["ram", "From a chef's knife to Premiere Pro."],
-  contact:   ["ram", "Let's cut something together!"],
-};
-const ramClicks = ["Ha! That tickles.", "Rolling… and ACTION! 🎬", "Want an edit like that? Scroll down!", "I shot this whole site on 24fps. Kidding.", "Cut! Print it. ✂️"];
-const orbitClicks = ["Beep! 🤖", "Rendering happiness… 100%", "I do the prompts, Ram does the taste.", "Boop boop — dance break!", "Beacon online ✨"];
-let bubbleWho = null, bubbleTimer = 0;
-function say(who, text, secs = 4) {
-  bubble.textContent = text; bubbleWho = who; bubbleTimer = secs;
-  bubble.classList.add("show");
-}
-function placeBubble(dt) {
-  if (!bubbleWho) return;
-  bubbleTimer -= dt;
-  if (bubbleTimer <= 0) { bubble.classList.remove("show"); if (bubbleTimer < -0.5) bubbleWho = null; }
-  const ch = bubbleWho === "orbit" ? orbit : ram; if (!ch) return;
-  const p = ch.wrap.position.clone(); p.y += ch.h * 0.47; p.x += ch.h * 0.12;
-  p.project(camera);
-  let x = (p.x + 1) / 2 * innerWidth, y = (1 - p.y) / 2 * innerHeight - bubble.offsetHeight - 6;
-  x = Math.min(Math.max(x, 10), innerWidth - bubble.offsetWidth - 10); y = Math.max(y, 70);
-  bubble.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
-}
-
-/* ---------------------------------------------------------- section choreography */
-function onSection(id) {
-  section = id;
-  if (!ram) return;
-  if (id === "hero") { play(ram, "Wave", { once: true }); play(orbit, "Hello", { once: true }); }
-  else if (id === "workflow") { play(orbit, "Dance"); play(ram, "Idle"); }
-  else if (id === "contact") { play(ram, "Wave", { once: true }); play(orbit, "Jump", { once: true }); }
-  else { play(ram, "Idle"); play(orbit, "Idle"); }
-  const l = lines[id]; if (l) say(l[0], l[1], 4.5);
-}
-addEventListener("site:section", e => onSection(e.detail.id));
-
-/* ---------------------------------------------------------- pointer + picking */
-const ray = new THREE.Raycaster();
-const interactive = "a,button,video,iframe,input,textarea,select,.reel,.card,.yt-frame,.ig-frame,.chip,.lightbox,.modal,.page-card,label";
-addEventListener("pointermove", e => {
-  hasPointer = true; pointerPx = { x: e.clientX, y: e.clientY };
-  pointer.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight * 2 - 1));
-  if (ring?.drag) {
-    const dx = e.clientX - ring.drag.x; ring.drag.x = e.clientX;
-    ring.spin.rotation.y += dx * 0.006; ring.drag.v = dx * 0.006 / Math.max(1 / 120, ring.drag.dt || 1 / 60);
-  }
-}, { passive: true });
-function pick(objs) {
-  ray.setFromCamera(new THREE.Vector2(pointerPx.x / innerWidth * 2 - 1, -(pointerPx.y / innerHeight * 2 - 1)), camera);
-  return ray.intersectObjects(objs, false)[0];
-}
-addEventListener("pointerdown", e => {
-  pointerPx = { x: e.clientX, y: e.clientY };
-  if (!ring || ring.opacity < .3 || e.target.closest(interactive)) return;
-  if (pick([...ram.meshes, ...orbit.meshes])) return;
-  ring.drag = { x: e.clientX, x0: e.clientX, v: 0, t: performance.now() };
-}, { passive: true });
-addEventListener("pointerup", e => {
-  if (!ring?.drag) return;
-  const moved = Math.abs(e.clientX - ring.drag.x0); ring.vel = THREE.MathUtils.clamp(ring.drag.v, -3, 3) || ring.vel; ring.drag = null;
-  if (moved < 6) { // treat as click on a frame
-    const hit = ring.opacity > .3 && pick(ring.frames);
-    if (hit) { const v = hit.object.userData.video; window.openVideo?.(`assets/${v.src}.mp4`, `${v.cat} — ${v.title}`, v.wide); }
-  }
-});
-addEventListener("click", e => {
-  if (!ram || e.target.closest(interactive)) return;
-  pointerPx = { x: e.clientX, y: e.clientY };
-  const hit = pick([...ram.meshes, ...orbit.meshes]); if (!hit) return;
-  const isOrbit = orbit.meshes.includes(hit.object);
-  if (isOrbit) { play(orbit, Math.random() < .5 ? "Jump" : "Dance", { once: true }); say("orbit", orbitClicks[Math.floor(Math.random() * orbitClicks.length)], 3); }
-  else { play(ram, Math.random() < .6 ? "Jump" : "Wave", { once: true }); say("ram", ramClicks[Math.floor(Math.random() * ramClicks.length)], 3); }
-});
-
-addEventListener("resize", () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile() ? 1.6 : 2));
-  renderer.setSize(innerWidth, innerHeight, false);
-});
-let videoOpen = false;
-addEventListener("site:video", e => { videoOpen = e.detail.open; });
-
-/* ---------------------------------------------------------- per-frame updates */
-function placeChar(ch, who, dt) {
-  const t = targetFor(who, section);
-  const hWorld = t.h * halfH() * 2;
-  const p = ndcToWorld(t.x, t.y);
-  const k = 4.2;
-  ch.pos.x = damp(ch.pos.x, p.x, k, dt); ch.pos.y = damp(ch.pos.y, p.y, k, dt);
-  ch.h = damp(ch.h, hWorld, k, dt); ch.ry = damp(ch.ry, t.ry, k, dt);
-  ch.wrap.position.copy(ch.pos); ch.wrap.scale.setScalar(ch.h);
-  // whole-body turn toward the pointer
-  const look = hasPointer ? pointerSmooth : new THREE.Vector2();
-  const dx = look.x - t.x, dy = look.y - t.y;
-  ch.wrap.rotation.y = ch.ry + THREE.MathUtils.clamp(dx * .35, -.5, .5);
-  ch.tilt.rotation.x = THREE.MathUtils.clamp(-dy * .08, -.12, .12);
-  return { dx, dy };
-}
-
-function updateRam(dt, t) {
-  const { dx, dy } = placeChar(ram, "ram", dt);
-  // head follows the pointer (Head joint is not keyed in any clip)
-  const yaw = THREE.MathUtils.clamp(dx * .55, -.6, .6), pitch = THREE.MathUtils.clamp(-dy * .45, -.35, .35);
-  ram.headRot.x = damp(ram.headRot.x, pitch, 8, dt); ram.headRot.y = damp(ram.headRot.y, yaw, 8, dt);
-  if (ram.head) ram.head.rotation.set(ram.headRot.x, ram.headRot.y, Math.sin(t * .7) * .03);
-  ram.pupils.forEach(({ o, rest }) => { o.position.x = rest.x + THREE.MathUtils.clamp(dx, -1, 1) * .02; o.position.y = rest.y + THREE.MathUtils.clamp(dy, -1, 1) * .016; });
-  // blink
-  ram.blinkT -= dt;
-  if (ram.blinkT <= 0) { ram.blink = 0.16; ram.blinkT = rand(2.2, 5) * (Math.random() < .2 ? .25 : 1); }
-  if (ram.blink > 0) ram.blink -= dt;
-  const lid = ram.blink > 0 ? Math.max(.08, Math.abs(ram.blink - .08) / .08) : 1;
-  ram.eyes.forEach(e => e.scale.y = lid);
-  // brows lift when hovered
-  ram.brows.forEach(({ o, rest }) => o.position.y = damp(o.position.y, rest.y + (ram.hover ? .03 : 0), 10, dt));
-  // REC light blinks while you're watching the work
-  if (ram.rec) ram.rec.emissiveIntensity = (["showreel", "reels"].includes(section) || videoOpen) ? (Math.sin(t * 6) > 0 ? 4 : .2) : 1.2;
-}
-
-function updateOrbit(dt, t) {
-  placeChar(orbit, "orbit", dt);
-  // hover-float on top of whatever clip is playing
-  orbit.inner.position.y = Math.sin(t * 1.6) * .03;
-  orbit.blinkT -= dt;
-  if (orbit.blinkT <= 0) { orbit.blink = 0.18; orbit.blinkT = rand(2.5, 5); }
-  if (orbit.blink > 0) orbit.blink -= dt;
-  const helloOn = orbit.current === orbit.actions.Hello && orbit.current.isRunning();
-  if (!helloOn) {
-    const k = orbit.blink > 0 ? Math.max(.1, Math.abs(orbit.blink - .09) / .09) : (orbit.hover ? 1.15 : 1);
-    orbit.optics.forEach(({ o, rest }) => o.scale.set(rest.x, rest.y * k, rest.z));
-  }
-  if (orbit.beacon) orbit.beacon.scale.copy(orbit.beaconRest).multiplyScalar(1 + Math.sin(t * 4) * .15);
-}
-
-function updateRing(dt, t) {
-  const showing = section === "hero" ? 1 - (window.__heroProgress || 0) : 0;
-  ring.opacity = damp(ring.opacity, showing, 5, dt);
-  ring.group.visible = ring.opacity > .02;
-  if (!ring.group.visible) return;
-  ring.group.position.copy(ram.wrap.position); ring.group.position.z -= ram.h * .1;
-  ring.group.scale.setScalar(ram.h * (isMobile() ? 1.0 : .8));
-  if (!ring.drag) { ring.spin.rotation.y += ring.vel * dt; ring.vel = damp(ring.vel, reduceMotion ? 0 : .18, 1.2, dt); }
-  else ring.drag.dt = dt;
-  const wp = new THREE.Vector3();
-  ring.frames.forEach(f => {
-    f.userData.holder.getWorldPosition(wp);
-    const front = wp.z > ram.wrap.position.z + ram.h * .15; // fade frames that pass in front of Ram
-    const o = ring.opacity * (front ? .35 : 1);
-    f.material.opacity = o; f.parent.children[0].material.opacity = o * .9;
-    f.userData.holder.position.y = Math.sin(t * .9 + f.id) * .035;
-  });
-}
-
-function updateParticles(dt) {
-  if (reduceMotion) return;
-  const a = particles.pts.geometry.attributes.position, arr = a.array;
-  for (let i = 0; i < particles.spd.length; i++) {
-    arr[i * 3 + 1] += particles.spd[i] * dt;
-    if (arr[i * 3 + 1] > 5) arr[i * 3 + 1] = -5;
-  }
-  a.needsUpdate = true;
-  particles.pts.rotation.y = pointerSmooth.x * .05; particles.pts.rotation.x = -pointerSmooth.y * .03;
-}
-
-function hoverCheck() {
-  if (!hasPointer || isMobile()) return;
-  const hit = pick([...ram.meshes, ...orbit.meshes]);
-  const el = document.elementFromPoint(pointerPx.x, pointerPx.y);
-  const blocked = el && el.closest(interactive);
-  ram.hover = !!(hit && !blocked && ram.meshes.includes(hit.object));
-  orbit.hover = !!(hit && !blocked && orbit.meshes.includes(hit.object));
-  document.body.classList.toggle("over-char", ram.hover || orbit.hover);
-}
-
-let frameN = 0;
-function tick() {
-  requestAnimationFrame(tick);
-  if (document.hidden) { clock.getDelta(); return; }
-  const dt = Math.min(clock.getDelta(), 1 / 20), t = clock.elapsedTime;
-  pointerSmooth.lerp(pointer, 1 - Math.exp(-6 * dt));
-  ram.mixer.update(dt); orbit.mixer.update(dt);
-  updateRam(dt, t); updateOrbit(dt, t); updateRing(dt, t); updateParticles(dt);
-  if (++frameN % 3 === 0) hoverCheck();
+  if (heroOn) updateCards(P, float, vel, dt); else cards.forEach(k => k.m.visible = false);
+  if (++frame % 3 === 0) probe();
+  document.documentElement.classList.toggle("point", !!(hovered || overRam));
+  tag.classList.toggle("show", !!hovered && matchMedia("(hover:hover)").matches);
+  if (hovered) { tag.textContent = hovered.d.kind; tag.style.transform = `translate(${ptr.px}px,${ptr.py}px) translate(-50%,-50%)`; }
   placeBubble(dt);
   renderer.render(scene, camera);
 }
-
-/* ---------------------------------------------------------- boot */
 (async () => {
   try {
-    const [ramG, orbG] = await Promise.all([loadGLB("assets/model/ram_avatar.glb"), loadGLB("assets/model/orbit.glb")]);
-    ram = makeCharacter(ramG, "rgba(255,110,40,.55)"); rigRam(ram);
-    orbit = makeCharacter(orbG, "rgba(139,92,246,.6)"); rigOrbit(orbit);
-    ring = buildRing(); particles = buildParticles();
-    section = window.__currentSection?.() || "hero";
-    play(ram, "Idle"); play(orbit, "Idle");
-    tick();
-    setTimeout(() => {
-      hideLoader();
-      onSection(section);
-    }, 350);
-    window.__stage = { scene, camera, renderer, ram, orbit, ring, play, tickOnce: () => { const dt = 1 / 30; ram.mixer.update(dt); orbit.mixer.update(dt); updateRam(dt, 0); updateOrbit(dt, 0); updateRing(dt, 0); renderer.render(scene, camera); } };
-  } catch (err) {
-    console.error("3D scene failed", err); hideLoader(); canvas.style.display = "none";
-  }
+    const [a, b] = await Promise.all([gltf.loadAsync("assets/model/ram_human.glb"), gltf.loadAsync("assets/model/orbit.glb")]);
+    ram = character(a, 1); rigRam(); orbit = character(b, 1);
+    mixer = new THREE.AnimationMixer(orbit.model); orbit.clips.forEach(c => { actions[c.name] = mixer.clipAction(c); });
+    mixer.addEventListener("finished", () => play("Idle")); play("Idle");
+    buildCards();
+    window.__stage = { update, ram, orbit, POSE };
+    const loop = () => { requestAnimationFrame(loop); const dt = Math.min(clock.getDelta(), .05); if (!document.hidden && !window.__hold) update(dt); };
+    loop();
+  } catch (err) { console.error("3D scene failed", err); canvas.style.display = "none"; }
 })();

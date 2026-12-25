@@ -1,6 +1,6 @@
 /* ============================================================
    Ram Varma — combined portfolio · content + UI
-   (3D scene lives in scene.js and listens to the "section" events)
+   (the 3D scene lives in scene.js)
    ============================================================ */
 (() => {
 "use strict";
@@ -100,79 +100,107 @@ const ytChannels = [
 ];
 window.SITE_DATA = { videos, projects };
 
-/* -------------------------------------------------------------- render */
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-$("#clientTrack").innerHTML = [...clients, ...clients].map(c => `<span>${esc(c)}</span>`).join("");
 
-// filters helper
+/* ---------------------------------------------------- giant stretched words
+   Each letter is an SVG glyph in a box that stretches to fill its container. */
+function drawWords() {
+  const ctx = document.createElement("canvas").getContext("2d");
+  ctx.font = "200px Anton";
+  $$("[data-word]").forEach(el => {
+    const lines = (innerWidth < 760 && el.dataset.wordSm ? el.dataset.wordSm : el.dataset.word).split("|");
+    el.innerHTML = lines.map(line => {
+      let x = 0, end = 0; const glyphs = [...line].map(ch => { const at = x; const m = ctx.measureText(ch); end = at + m.actualBoundingBoxRight; x += m.width + (ch === " " ? -10 : 5); return ch === " " ? "" : `<text x="${at}" y="0">${esc(ch)}</text>`; }).join("");
+      const first = ctx.measureText(line[0]);
+      const h = ctx.measureText("H").actualBoundingBoxAscent;
+      return `<svg viewBox="${-first.actualBoundingBoxLeft} ${-h - 3} ${end + first.actualBoundingBoxLeft} ${h + 6}" preserveAspectRatio="none">${glyphs}</svg>`;
+    }).join("");
+  });
+  window.dispatchEvent(new Event("site:words"));
+}
+document.fonts.load("200px Anton", "RAM").finally(drawWords);
+let wasSmall = innerWidth < 760;
+addEventListener("resize", () => { const s = innerWidth < 760; if (s !== wasSmall) { wasSmall = s; drawWords(); } });
+
+/* -------------------------------------------------------------- filters */
 function filters(el, list, onPick) {
-  el.innerHTML = list.map(([k, l], i) => `<button class="chip ${i ? "" : "active"}" data-f="${k}" role="tab" aria-selected="${!i}">${esc(l)}</button>`).join("");
+  el.innerHTML = list.map(([k, l], i) => `<button class="chip" data-f="${k}" aria-pressed="${!i}">${esc(l)}</button>`).join("");
   el.addEventListener("click", e => {
     const b = e.target.closest(".chip"); if (!b) return;
-    $$(".chip", el).forEach(c => { c.classList.toggle("active", c === b); c.setAttribute("aria-selected", c === b); });
+    $$(".chip", el).forEach(c => c.setAttribute("aria-pressed", c === b));
     onPick(b.dataset.f);
   });
 }
 
-// reels
-const playSvg = `<svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg>`;
-const reelGrid = $("#reelGrid");
-reelGrid.innerHTML = videos.map((v, i) => `
-  <div class="reel tilt ${v.wide ? "landscape" : ""}" data-tag="${v.tag}" data-i="${i}" tabindex="0" role="button" aria-label="Play ${esc(v.title)} with sound">
-    <video muted loop playsinline preload="none" poster="assets/${v.src}.jpg" src="assets/${v.src}.mp4"></video>
-    <span class="reel-play" aria-hidden="true">${playSvg}</span>
-    <div class="reel-ui"><span class="cat">${esc(v.cat)}</span><h3>${esc(v.title)}</h3></div>
-  </div>`).join("");
-filters($("#reelFilters"), videoFilters, f => $$(".reel", reelGrid).forEach(r => r.hidden = f !== "all" && r.dataset.tag !== f));
-$$(".reel", reelGrid).forEach(card => {
+/* ---------------------------------------------------------------- reels */
+const playSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>`;
+const reelGrid = $("#reelGrid"), wideGrid = $("#wideGrid");
+const reelCard = (v, i) => `
+  <button class="reel" data-tag="${v.tag}" data-i="${i}" aria-label="Play ${esc(v.title)} with sound">
+    <span class="reel-media"><video muted loop playsinline preload="none" poster="assets/${v.src}.jpg" src="assets/${v.src}.mp4" tabindex="-1"></video><span class="play">${playSvg}</span></span>
+    <b>${esc(v.title)}</b><span class="sub">${esc(v.cat)}</span>
+  </button>`;
+reelGrid.innerHTML = videos.map((v, i) => v.wide ? "" : reelCard(v, i)).join("");
+wideGrid.innerHTML = videos.map((v, i) => v.wide ? reelCard(v, i) : "").join("");
+const reels = $$(".reel");
+filters($("#reelFilters"), videoFilters, f => {
+  reels.forEach(r => r.hidden = f !== "all" && r.dataset.tag !== f);
+  [reelGrid, wideGrid].forEach(g => g.hidden = !$(".reel:not([hidden])", g));
+});
+reels.forEach(card => {
   const v = $("video", card), d = videos[+card.dataset.i];
   if (canHover) {
-    card.addEventListener("mouseenter", () => v.play().catch(() => {}));
-    card.addEventListener("mouseleave", () => { v.pause(); });
+    card.addEventListener("pointerenter", () => v.play().catch(() => {}));
+    card.addEventListener("pointerleave", () => v.pause());
   }
-  const open = () => openVideo(`assets/${d.src}.mp4`, `${d.cat} — ${d.title}`, d.wide);
-  card.addEventListener("click", open);
-  card.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+  card.addEventListener("click", () => openVideo(`assets/${d.src}.mp4`, `${d.title}, ${d.cat}`, d.wide));
 });
-// touch devices: autoplay muted previews while on screen
-if (!canHover && "IntersectionObserver" in window) {
-  const io = new IntersectionObserver(es => es.forEach(en => { const v = $("video", en.target); en.isIntersecting ? v.play().catch(() => {}) : v.pause(); }), { threshold: .6 });
-  $$(".reel", reelGrid).forEach(r => io.observe(r));
+if (!canHover && !reduceMotion) { // touch: muted previews while on screen
+  const io = new IntersectionObserver(es => es.forEach(en => { const v = $("video", en.target); en.isIntersecting ? v.play().catch(() => {}) : v.pause(); }), { threshold: .7 });
+  reels.forEach(r => io.observe(r));
 }
 
-// design work
+/* --------------------------------------------------------------- design
+   Moving the pointer across a cover flips through that project's slides. */
+const ratio = { ent: .8, dental: 1, "speech-and-language-assessment-carousel": 1, banners: 2, thumbnails: .87 };
 const workGrid = $("#workGrid");
-const typeLabel = { carousel: "Carousel", post: "Posts", banner: "Banners", poster: "Posters" };
-workGrid.innerHTML = projects.map((p, i) => `
-  <button class="card tilt ${p.wide ? "wide" : ""}" data-type="${p.type}" data-i="${i}" aria-label="Open ${esc(p.title)}, ${p.slides.length} slides">
-    <div class="card-media"><img src="${p.wide ? p.slides[0] : p.thumbs[0]}" alt="${esc(p.title)} — cover for ${esc(p.client)}" loading="lazy"><span class="badge">${typeLabel[p.type]} · ${p.slides.length}</span></div>
-    <div class="card-meta"><h3>${esc(p.title)}</h3><p>${esc(p.client)}</p></div>
-  </button>`).join("");
+const order = [0, 1, 3, 5, 4, 2, 6, 7, 8];
+workGrid.innerHTML = order.map(i => {
+  const p = projects[i], dir = p.slides[0].split("/")[2], r = p.type === "poster" && dir !== "thumbnails" ? .8 : ratio[dir] || .8;
+  return `<button class="card ${p.type === "poster" ? "fit" : ""}" style="--r:${r}" data-type="${p.type}" data-i="${i}" aria-label="Open ${esc(p.title)}, ${p.slides.length} slides">
+    <span class="card-media"><img src="${p.wide ? p.slides[0] : p.thumbs[0]}" alt="" loading="lazy"><span class="pips">${p.slides.map((_, k) => `<i class="${k ? "" : "on"}"></i>`).join("")}</span></span>
+    <b>${esc(p.title)}</b><span class="sub">${esc(p.client)}, ${p.slides.length} pieces</span></button>`;
+}).join("");
 filters($("#workFilters"), workFilters, f => $$(".card", workGrid).forEach(c => c.hidden = f !== "all" && c.dataset.type !== f));
-workGrid.addEventListener("click", e => { const c = e.target.closest(".card"); if (c) openProject(+c.dataset.i); });
+$$(".card", workGrid).forEach(card => {
+  const p = projects[+card.dataset.i], src = p.wide ? p.slides : p.thumbs, img = $("img", card), pips = $$(".pips i", card), media = $(".card-media", card);
+  let at = 0, warm = false;
+  const set = k => { if (k === at) return; at = k; img.src = src[k]; pips.forEach((s, n) => s.classList.toggle("on", n === k)); };
+  if (canHover) {
+    card.addEventListener("pointerenter", () => { if (!warm) { warm = true; src.forEach(s => { new Image().src = s; }); } });
+    media.addEventListener("pointermove", e => { const b = media.getBoundingClientRect(); set(Math.max(0, Math.min(src.length - 1, Math.floor((e.clientX - b.left) / b.width * src.length)))); });
+    card.addEventListener("pointerleave", () => set(0));
+  }
+  card.addEventListener("click", e => openProject(+card.dataset.i, e.detail ? at : 0));
+});
 
-// workflow
-$("#pipeline").innerHTML = pipeline.map((p, i) => `
-  <li class="pipe reveal"><span class="pipe-num">0${i + 1}</span><div><h3>${esc(p.t)}</h3><p>${esc(p.d)}</p>
-  <div class="tools">${p.tools.map(([t, ai]) => `<span class="tool-tag ${ai ? "ai" : ""}">${esc(t)}</span>`).join("")}</div></div></li>`).join("");
-$("#aiGrid").innerHTML = aiTools.map(t => `
-  <article class="ai-card tilt reveal" style="--c:${t.c}"><span class="glow"></span><span class="ai-mark" aria-hidden="true">${t.mark}</span>
-  <h3>${esc(t.name)}</h3><p class="role">${esc(t.role)}</p><p>${esc(t.d)}</p></article>`).join("");
+/* ------------------------------------------------------------- workflow */
+$("#pipeline").innerHTML = pipeline.map(p => `<li><div><h3>${esc(p.t)}</h3><p>${esc(p.d)}</p><p class="tools">${p.tools.map(([t]) => esc(t)).join(", ")}</p></div></li>`).join("");
+$("#aiGrid").innerHTML = aiTools.map(t => `<div><dt>${esc(t.name)}</dt><dd>${esc(t.d)}</dd></div>`).join("");
+$("#clientList").textContent = clients.slice(0, -1).join(", ") + " and " + clients.at(-1).replace(" · ", ", ") + ".";
 
-// youtube
+/* -------------------------------------------------------------- youtube */
 const ytCard = (v, short) => `
   <figure class="yt-card ${short ? "short" : ""}">
     <div class="yt-frame" role="button" tabindex="0" data-id="${v.id}" aria-label="Play ${esc(v.title)}">
-      <img src="https://i.ytimg.com/vi/${v.id}/hqdefault.jpg" alt="" loading="lazy"><span class="yt-play" aria-hidden="true"></span>
+      <img src="https://i.ytimg.com/vi/${v.id}/${short ? "oar2" : "hqdefault"}.jpg" ${short ? `onerror="this.onerror=()=>this.remove();this.src='https://i.ytimg.com/vi/${v.id}/hqdefault.jpg'"` : 'onerror="this.remove()"'} alt="" loading="lazy"><span class="play">${playSvg}</span>
     </div>
-    <figcaption><b>${esc(v.title)}</b>${v.note ? `<span>${esc(v.note)}</span>` : ""}</figcaption>
+    <figcaption><b>${esc(v.title)}</b>${v.note ? `<span class="sub">${esc(v.note.replace(" · ", ", "))}</span>` : ""}</figcaption>
   </figure>`;
-$("#ytChannels").innerHTML = ytChannels.map(c => `
-  <div class="yt-channel reveal">
-    <div class="yt-head"><a class="yt-name" href="https://www.youtube.com/@${c.handle}" target="_blank" rel="noopener"><span class="yt-icon" aria-hidden="true"></span><span><b>${esc(c.name)}</b><span>${esc(c.about)}</span></span></a>
-    <a class="yt-link" href="https://www.youtube.com/@${c.handle}" target="_blank" rel="noopener">@${c.handle} ↗</a></div>
-    <h4 class="yt-sub">Videos</h4><div class="yt-grid">${c.videos.map(v => ytCard(v)).join("")}</div>
-    <h4 class="yt-sub">Shorts</h4><div class="yt-shorts">${c.shorts.map(v => ytCard(v, true)).join("")}</div>
+$("#ytChannels").innerHTML = ytChannels.map((c, i) => `
+  <div class="yt-channel">
+    <div class="yt-head"><h3>${esc(c.name)}</h3><p>${esc(c.about.replace(" · ", ": "))}</p><a href="https://www.youtube.com/@${c.handle}" target="_blank" rel="noopener">@${c.handle}</a></div>
+    <div class="yt-grid ${i ? "many" : "few"}">${c.videos.map(v => ytCard(v)).join("")}${c.shorts.map(v => ytCard(v, true)).join("")}</div>
   </div>`).join("");
 $$(".yt-frame").forEach(box => {
   const play = () => {
@@ -187,14 +215,13 @@ $$(".yt-frame").forEach(box => {
   box.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); } });
 });
 
-// instagram
+/* ------------------------------------------------------------ instagram */
 $("#igPages").innerHTML = igPages.map(p => `
-  <a class="page-card" href="https://www.instagram.com/${p.handle}/" target="_blank" rel="noopener"><span class="ig-icon" aria-hidden="true"></span>
-  <span class="page-text"><b>@${p.handle}</b><span>${esc(p.name)}</span><br><em>${esc(p.followers)}</em></span></a>`).join("");
+  <li><a href="https://www.instagram.com/${p.handle}/" target="_blank" rel="noopener"><b>@${p.handle}</b><span>${esc(p.name)}</span><span>${/^\d/.test(p.followers) ? esc(p.followers) : "Running since launch"}</span></a></li>`).join("");
 const igRow = $("#igReels");
 igRow.innerHTML = igReels.map(r => `
-  <figure class="ig-card"><div class="ig-frame" data-code="${r.code}"><a class="ig-fallback" href="https://www.instagram.com/reel/${r.code}/" target="_blank" rel="noopener">Loading reel…<span>Open on Instagram ↗</span></a></div>
-  <figcaption><b>${esc(r.title)}</b><span>${esc(r.page)} · ${r.views} views</span></figcaption></figure>`).join("");
+  <figure class="ig-card"><div class="ig-frame" data-code="${r.code}"><a href="https://www.instagram.com/reel/${r.code}/" target="_blank" rel="noopener">Open this reel on Instagram</a></div>
+  <figcaption><b>${esc(r.title)}</b><span class="sub">${esc(r.page)}, ${r.views} views</span></figcaption></figure>`).join("");
 const igObs = new IntersectionObserver(es => es.forEach(en => {
   if (!en.isIntersecting) return;
   const f = document.createElement("iframe");
@@ -203,32 +230,25 @@ const igObs = new IntersectionObserver(es => es.forEach(en => {
   en.target.appendChild(f); igObs.unobserve(en.target);
 }), { rootMargin: "300px" });
 $$(".ig-frame", igRow).forEach(el => igObs.observe(el));
-$$(".ig-arrow").forEach(b => b.addEventListener("click", () => igRow.scrollBy({ left: +b.dataset.dir * igRow.clientWidth * .8, behavior: "smooth" })));
+$$(".ig-arrow").forEach(b => b.addEventListener("click", () => igRow.scrollBy({ left: +b.dataset.dir * igRow.clientWidth * .8, behavior: reduceMotion ? "auto" : "smooth" })));
 
-// about
-$("#timeline").innerHTML = timeline.map(t => `
-  <li class="tl reveal ${t.now ? "now" : ""}"><div class="tl-top"><span class="tl-role">${esc(t.role)}</span><span class="tl-when">${esc(t.when)}</span></div>
-  <div class="tl-org">${esc(t.org)}${t.tag ? `<span class="tag">${esc(t.tag)}</span>` : ""}</div><p>${esc(t.d)}</p></li>`).join("");
-$("#skills").innerHTML = skills.map(g => `<div class="skill-group"><h4>${g.h}</h4><div class="tools">${g.t.map(t => `<span class="tool-tag ${(g.ai || []).includes(t) ? "ai" : ""}">${esc(t)}</span>`).join("")}</div></div>`).join("");
+/* ---------------------------------------------------------------- about */
+$("#timeline").innerHTML = timeline.map(t => `<li><span class="when">${esc(t.when.replace(" — ", " to ").replace("Now", "now"))}</span><div><h4>${esc(t.role)}</h4><p class="org">${esc(t.org)}</p></div><p>${esc(t.d)}</p></li>`).join("");
+$("#skills").innerHTML = skills.map(g => `<div><h4>${g.h}</h4><p>${g.t.map(esc).join(", ")}</p></div>`).join("");
 
 /* --------------------------------------------------------- video modal */
 const modal = $("#modal"), modalInner = $("#modalInner"), modalContent = $("#modalContent"), modalCap = $("#modalCap");
 let lastFocus = null;
+const lock = on => { document.documentElement.classList.toggle("locked", on); };
 function openVideo(src, cap, wide) {
   lastFocus = document.activeElement;
   $("#mainReel")?.pause();
   modalInner.classList.toggle("wide", !!wide);
   modalContent.innerHTML = `<video src="${src}" controls autoplay playsinline></video>`;
   modalCap.textContent = cap || "";
-  modal.hidden = false; document.body.style.overflow = "hidden";
-  $("#modalClose").focus();
-  window.dispatchEvent(new CustomEvent("site:video", { detail: { open: true } }));
+  modal.hidden = false; lock(true); $("#modalClose").focus();
 }
-function closeVideo() {
-  modal.hidden = true; modalContent.innerHTML = ""; document.body.style.overflow = "";
-  lastFocus?.focus();
-  window.dispatchEvent(new CustomEvent("site:video", { detail: { open: false } }));
-}
+function closeVideo() { modal.hidden = true; modalContent.innerHTML = ""; lock(false); lastFocus?.focus({ preventScroll: true }); }
 window.openVideo = openVideo;
 $("#modalClose").addEventListener("click", closeVideo);
 modal.addEventListener("click", e => { if (e.target === modal) closeVideo(); });
@@ -239,17 +259,17 @@ let cur = null, slide = 0;
 function openProject(i, start = 0) {
   cur = projects[i]; lastFocus = document.activeElement;
   lbThumbs.innerHTML = cur.thumbs.map((t, k) => `<button data-n="${k}" aria-label="Slide ${k + 1}"><img src="${t}" alt=""></button>`).join("");
-  lb.hidden = false; document.body.style.overflow = "hidden"; show(start); $(".lb-close", lb).focus();
+  lb.hidden = false; lock(true); show(start); $(".lb-close", lb).focus();
 }
 window.openProject = openProject;
 function show(n) {
   const c = cur.slides.length; slide = (n + c) % c;
   lbImg.src = cur.slides[slide]; lbImg.alt = `${cur.title}, slide ${slide + 1}`;
-  $("#lbTitle").textContent = cur.title; $("#lbCount").textContent = `${slide + 1} / ${c}`;
+  $("#lbTitle").textContent = cur.title; $("#lbCount").textContent = `${slide + 1} of ${c}`;
   $$("button", lbThumbs).forEach(b => b.classList.toggle("on", +b.dataset.n === slide));
   new Image().src = cur.slides[(slide + 1) % c];
 }
-function closeLb() { lb.hidden = true; document.body.style.overflow = ""; lastFocus?.focus(); }
+function closeLb() { lb.hidden = true; lock(false); lastFocus?.focus({ preventScroll: true }); }
 $(".lb-prev", lb).onclick = () => show(slide - 1);
 $(".lb-next", lb).onclick = () => show(slide + 1);
 $(".lb-close", lb).onclick = closeLb;
@@ -259,70 +279,45 @@ let tx = null;
 lb.addEventListener("touchstart", e => { tx = e.touches[0].clientX; }, { passive: true });
 lb.addEventListener("touchend", e => { if (tx === null) return; const dx = e.changedTouches[0].clientX - tx; if (Math.abs(dx) > 40) show(slide + (dx < 0 ? 1 : -1)); tx = null; });
 document.addEventListener("keydown", e => {
-  if (!modal.hidden && e.key === "Escape") closeVideo();
-  if (lb.hidden) return;
-  if (e.key === "Escape") closeLb(); if (e.key === "ArrowRight") show(slide + 1); if (e.key === "ArrowLeft") show(slide - 1);
+  const dlg = !modal.hidden ? modal : !lb.hidden ? lb : null; if (!dlg) return;
+  if (e.key === "Escape") return dlg === modal ? closeVideo() : closeLb();
+  if (e.key === "Tab") { // keep focus inside the open dialog
+    const f = $$("button,video,a", dlg), a = f[0], z = f.at(-1);
+    if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+    else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+  }
+  if (dlg === lb) { if (e.key === "ArrowRight") show(slide + 1); if (e.key === "ArrowLeft") show(slide - 1); }
 });
 
-/* ------------------------------------------------------- nav / scroll */
+/* ------------------------------------------------------- nav + hero scroll */
 const nav = $("#nav"), burger = $("#burger"), links = $("#navLinks");
-burger.addEventListener("click", () => { const o = !links.classList.contains("open"); links.classList.toggle("open", o); burger.setAttribute("aria-expanded", o); });
-links.addEventListener("click", e => { if (e.target.closest("a")) { links.classList.remove("open"); burger.setAttribute("aria-expanded", false); } });
+const menu = o => { links.classList.toggle("open", o); burger.setAttribute("aria-expanded", o); burger.textContent = o ? "Close" : "Menu"; };
+burger.addEventListener("click", () => menu(!links.classList.contains("open")));
+links.addEventListener("click", e => { if (e.target.closest("a")) menu(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") menu(false); });
 
-const sections = $$("main section[id]").filter(s => s.dataset.label);
-const ticks = $("#ticks"), fill = $("#scrubFill"), head = $("#scrubHead"), label = $("#scrubLabel"), tc = $("#tcCode");
-const fmtTc = sec => { const f = Math.floor((sec % 1) * 24), s = Math.floor(sec); return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60, f].map(n => String(n).padStart(2, "0")).join(":"); };
-let current = "";
+const sections = $$("main > section[id]"), hero = $("#hero"), contact = $("#contact"), word = $("#heroWord"), capA = $("#capA"), capB = $("#capB");
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+let letters = [];
 function onScroll() {
-  const y = scrollY, max = document.documentElement.scrollHeight - innerHeight;
-  const p = max > 0 ? y / max : 0;
-  nav.classList.toggle("scrolled", y > 40);
-  fill.style.width = p * 100 + "%"; head.style.left = p * 100 + "%";
-  tc.textContent = fmtTc(p * 180);
+  const vh = innerHeight, run = hero.offsetHeight - vh;
+  const p = run > 10 ? clamp(scrollY / run) : 0;
+  window.__heroP = p;
+  letters.forEach((l, i) => { // letters lift out one after another
+    const k = clamp((p * 5.2) - ((i * 5) % letters.length) * .045), e = k * k;
+    l.style.transform = `translateY(${-e * 130}%)`; l.style.opacity = 1 - e;
+  });
+  const swap = clamp((p - .16) / .06);
+  capA.style.opacity = 1 - swap; capA.style.visibility = swap >= 1 ? "hidden" : "";
+  capB.style.opacity = swap; capB.style.visibility = swap <= 0 ? "hidden" : "visible";
+  nav.classList.toggle("solid", scrollY > vh * .06);
+  nav.classList.toggle("on-violet", contact.getBoundingClientRect().top < 60);
   let sec = sections[0];
-  for (const s of sections) if (s.getBoundingClientRect().top < innerHeight * .45) sec = s;
-  if (sec && sec.id !== current) {
-    current = sec.id; label.textContent = sec.dataset.label;
-    $$(".nav-links a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === "#" + current));
-    window.dispatchEvent(new CustomEvent("site:section", { detail: { id: current } }));
-  }
-  const hero = $("#hero");
-  window.__heroProgress = Math.min(1, Math.max(0, y / (hero.offsetHeight * .8)));
+  for (const s of sections) if (s.getBoundingClientRect().top < vh * .45) sec = s;
+  $$("a", links).forEach(a => a.getAttribute("href") === "#" + sec.id ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"));
 }
+addEventListener("site:words", () => { letters = $$("text", word); onScroll(); });
 addEventListener("scroll", onScroll, { passive: true });
 addEventListener("resize", onScroll);
 onScroll();
-window.__currentSection = () => current;
-
-// reveal on scroll
-const rio = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); rio.unobserve(e.target); } }), { threshold: .12 });
-$$(".reveal").forEach(el => rio.observe(el));
-
-// count-up stats
-const cio = new IntersectionObserver(es => es.forEach(e => {
-  if (!e.isIntersecting) return; cio.unobserve(e.target);
-  const el = e.target, to = +el.dataset.count, suf = el.dataset.suffix || "", t0 = performance.now();
-  const step = t => { const k = Math.min(1, (t - t0) / 1400); el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))) + suf; if (k < 1) requestAnimationFrame(step); };
-  reduceMotion ? (el.textContent = to + suf) : requestAnimationFrame(step);
-}), { threshold: .5 });
-$$("[data-count]").forEach(el => cio.observe(el));
-
-// 3D tilt on cards
-if (canHover && !reduceMotion) {
-  document.addEventListener("pointermove", e => {
-    const el = e.target.closest?.(".tilt"); if (!el) return;
-    const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
-    el.style.transform = `perspective(900px) rotateY(${x * 8}deg) rotateX(${-y * 8}deg) translateZ(0)`;
-  });
-  document.addEventListener("pointerout", e => { const el = e.target.closest?.(".tilt"); if (el && !el.contains(e.relatedTarget)) el.style.transform = ""; });
-  // magnetic buttons
-  $$(".btn").forEach(b => {
-    b.addEventListener("pointermove", e => { const r = b.getBoundingClientRect(); b.style.transform = `translate(${(e.clientX - r.left - r.width / 2) * .15}px,${(e.clientY - r.top - r.height / 2) * .25}px)`; });
-    b.addEventListener("pointerleave", () => b.style.transform = "");
-  });
-}
-
-// showreel timecode
-const main = $("#mainReel"), rtc = $("#reelTc");
-main.addEventListener("timeupdate", () => rtc.textContent = fmtTc(main.currentTime));
 })();
