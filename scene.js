@@ -7,6 +7,7 @@
    ============================================================ */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const canvas = document.getElementById("stage"), bubble = document.getElementById("bubble"), tag = document.getElementById("cursorTag");
@@ -40,9 +41,9 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 /* ------------------------------------------------------------- the cast */
 const CAST = ["editor", "designer", "filmmaker"], BG = ["#6a3df5", "#f6b92f", "#f2603b"];
-const texLoader = new THREE.TextureLoader(), glb = new GLTFLoader();
+const texLoader = new THREE.TextureLoader(), glb = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 async function person(name, i) {
-  const g = await glb.loadAsync(`assets/cast/${name}.glb`), model = g.scene, wrap = new THREE.Group(), rig = {}, meshes = [];
+  const g = await glb.loadAsync(`assets/cast/${name}-m.glb`), model = g.scene, wrap = new THREE.Group(), rig = {}, meshes = [];
   model.scale.setScalar(1 / 1.8); model.position.y = -.5; wrap.add(model); wrap.updateMatrixWorld(true);
   const u = { haze: { value: 0 }, soft: { value: 0 }, hazeCol: { value: null } }, mats = new Map(); let face;
   model.traverse(o => {
@@ -53,9 +54,10 @@ async function person(name, i) {
     if (!mats.has(src)) {
       const opt = { map: src.map, color: src.color, transparent: true, toneMapped: false, depthWrite: !hair, side: hair || src.name === "cap" ? THREE.DoubleSide : THREE.FrontSide };
       if (src.map) src.map.anisotropy = 8;
-      const m = wet || hard ? new THREE.MeshPhongMaterial({ ...opt, specular: wet ? 0xffffff : 0x666666, shininess: wet ? 420 : 50 }) : new THREE.MeshLambertMaterial(opt);
+      const m = src.name === "toon" ? new THREE.MeshStandardMaterial({ map: src.map, normalMap: src.normalMap, roughness: src.roughness, metalness: 0, transparent: true, envMapIntensity: 1.1 }) : wet || hard ? new THREE.MeshPhongMaterial({ ...opt, specular: wet ? 0xffffff : 0x666666, shininess: wet ? 420 : 50 }) : new THREE.MeshLambertMaterial(opt);
       m.onBeforeCompile = sh => {
         Object.assign(sh.uniforms, u);
+        if (src.name === "toon") { sh.fragmentShader = "uniform float haze, soft; uniform vec3 hazeCol;\n" + sh.fragmentShader.replace("#include <map_fragment>", "diffuseColor *= texture2D(map, vMapUv, soft);").replace("#include <dithering_fragment>", "gl_FragColor.rgb = mix(gl_FragColor.rgb, sRGBTransferOETF(vec4(hazeCol, 1.)).rgb, haze);"); return; }
         // the paint already holds soft light, so the lamps only shape it
         sh.fragmentShader = "uniform float haze, soft; uniform vec3 hazeCol;\n" + sh.fragmentShader.replace("#include <map_fragment>", src.map ? "diffuseColor *= texture2D(map, vMapUv, soft);" : "")
           .replace("#include <opaque_fragment>", `outgoingLight = mix(mix(diffuseColor.rgb, outgoingLight * 1.6, ${wet ? ".22" : hard ? ".7" : ".34"})${wet ? " + reflectedLight.directSpecular * 2." : ""}, hazeCol, haze);\n#include <opaque_fragment>`);
@@ -118,7 +120,7 @@ function act(c, t, mode, look) {
 function eyes(c, dt, look) {
   c.hop += dt; c.blinkT -= dt; if (c.blinkT <= 0) { c.blink = .2; c.blinkT = rand(1.8, 4.6) * (Math.random() < .2 ? .12 : 1); } c.blink = Math.max(0, c.blink - dt);
   const shut = c.blink > 0 && !reduceMotion ? 1 - Math.abs(c.blink - .1) / .1 : 0, gx = look.x * .30, gy = -look.y * .20;
-  for (const s of ["L", "R"]) { c.set("lid" + s, lerp(-.99 + gy * .35, .52, smoothstep(shut, 0, 1)), 0, 0); c.set("eye" + s, gy, gx + (s === "L" ? .075 : -.075), 0); }
+  for (const s of ["L", "R"]) { c.set("lid" + s, lerp(gy * .35, 1.5, smoothstep(shut, 0, 1)), 0, 0); c.set("eye" + s, gy, gx + (s === "L" ? .075 : -.075), 0); }
   if (c.face) { const d = c.face.morphTargetDictionary, m = c.face.morphTargetInfluences; m[d.smile] = damp(m[d.smile], c.smile, 6, dt); m[d.browUp] = damp(m[d.browUp], c.brow - shut * .3, 9, dt); }
 }
 
