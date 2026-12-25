@@ -12,7 +12,7 @@
 <meta name="theme-color" content="#ffffff" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%236a3df5%27/%3E%3Cpath d=%27M24 18l24 14-24 14z%27 fill=%27%23ffffff%27/%3E%3C/svg%3E" />
 <link rel="preload" href="fonts/anton.woff2" as="font" type="font/woff2" crossorigin />
-<link rel="stylesheet" href="styles.css?v=3" />
+<link rel="stylesheet" href="styles.css?v=5" />
 <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }</script>
 </head>
 <body>
@@ -57,9 +57,12 @@
 
   <section class="section" id="showreel">
     <div class="wrap">
-      <div class="reel-head"><h2>52 seconds of everything I do</h2>
+      <div class="reel-head"><h2>38 seconds of everything I do</h2>
       <p>AI UGC ads, motion graphics, kinetic typography and healthcare design. Behind it are 40+ designs, 30+ videos and reels, and 25k+ reel views, made for clients in India and the UK.</p></div>
-      <video id="mainReel" src="assets/videos/showreel.mp4" poster="assets/videos/showreel.jpg" controls playsinline preload="metadata" aria-label="Showreel 2026"></video>
+      <video id="mainReel" poster="assets/videos/reel-2026.jpg" controls playsinline preload="metadata" aria-label="Showreel 2026">
+        <source src="assets/videos/reel-2026-av1.mp4" type='video/mp4; codecs="av01.0.08M.10"' />
+        <source src="assets/videos/reel-2026.mp4" type="video/mp4" />
+      </video>
       <p class="clients"><span>Made for</span> <span id="clientList"></span></p>
     </div>
   </section>
@@ -163,7 +166,7 @@
   <div class="lb-thumbs" id="lbThumbs"></div>
 </div>
 
-<script src="app.js?v=3"></script>
-<script type="module" src="scene.js?v=3"></script>
+<script src="app.js?v=5"></script>
+<script type="module" src="scene.js?v=5"></script>
 </body>
 </html>

@@ -141,8 +141,8 @@ function buildCards() {
   const { videos, projects } = window.SITE_DATA, list = [];
   const vids = videos.map(v => ({ kind: "Play", img: `assets/${v.src}.jpg`, open: () => window.openVideo(`assets/${v.src}.mp4`, `${v.title}, ${v.cat}`, v.wide) }));
   const pro = projects.map((p, i) => ({ kind: "View", img: p.wide ? p.slides[0] : p.thumbs[0], open: () => window.openProject(i) }));
-  const lead = [3, 6, 5, 1, 4, 0, 10, 12, 7, 2, 9, 8, 13, 11];
-  for (let i = 0; i < 14; i++) { list.push(vids[lead[i]]); if (pro[i]) list.push(pro[i]); }
+  const lead = [3, 6, 5, 1, 4, 0, 10, 12, 7, 2, 9, 8, 11];
+  for (let i = 0; i < lead.length; i++) { list.push(vids[lead[i]]); if (pro[i]) list.push(pro[i]); }
   const tex = new THREE.TextureLoader();
   list.forEach((d, i) => {
     const mat = new THREE.ShaderMaterial({

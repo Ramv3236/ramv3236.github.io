@@ -27,7 +27,6 @@ const videos = [
   { src: "reels/ai-scholarship", title: "AI scholarship explainer", cat: "Education · motion graphics", tag: "motion" },
   { src: "ads/lion-logo-animation", title: "Lion mark", cat: "Logo animation", tag: "motion" },
   { src: "videos/insta", title: "Kinetic typography edit", cat: "Instagram · motion text & grade", tag: "long", wide: true },
-  { src: "ads/assignment-reel", title: "Assignment", cat: "Showreel cut", tag: "brand" },
 ];
 const videoFilters = [["all", "All"], ["ads", "Advertising"], ["ai", "AI UGC"], ["brand", "Brand & events"], ["motion", "Motion graphics"], ["long", "Long-form & YouTube"]];
 
