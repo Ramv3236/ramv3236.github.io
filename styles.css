@@ -1,7 +1,7 @@
 @font-face{font-family:Anton;src:url(fonts/anton.woff2) format("woff2");font-display:swap}
 @font-face{font-family:Anek;src:url(fonts/anek-latin.woff2) format("woff2");font-weight:100 800;font-stretch:75% 125%;font-display:swap;unicode-range:U+0000-0BFF,U+0D00-10FFFF}
 @font-face{font-family:Anek;src:url(fonts/anek-telugu.woff2) format("woff2");font-weight:100 800;font-stretch:75% 125%;font-display:swap;unicode-range:U+0C00-0C7F,U+200C-200D}
-:root{--ink:#17131f;--soft:#5d5769;--line:#dedbe6;--violet:#6a3df5;--tint:#f3f1f9;--white:#fff;--pad:clamp(18px,3.4vw,48px);--display:Anton,Impact,sans-serif;--body:Anek,"Noto Sans Telugu",system-ui,sans-serif}
+:root{--hero:#6a3df5;--hero-word:#8d6bff;--hero-ink:#fff;--ink:#17131f;--soft:#5d5769;--line:#dedbe6;--violet:#6a3df5;--tint:#f3f1f9;--white:#fff;--pad:clamp(18px,3.4vw,48px);--display:Anton,Impact,sans-serif;--body:Anek,"Noto Sans Telugu",system-ui,sans-serif}
 *{box-sizing:border-box;margin:0;padding:0}
 [hidden]{display:none!important}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;scroll-padding-top:64px}
@@ -29,6 +29,9 @@ h3{font-size:1.6rem;font-weight:700;line-height:1.15;letter-spacing:-.01em}
 /* nav */
 .nav{position:fixed;inset:0 0 auto;z-index:20;display:flex;align-items:center;justify-content:space-between;padding:16px var(--pad)}
 .nav.solid{background:var(--white)}
+.nav.in-hero{color:var(--hero-ink);background:none}
+.nav.in-hero.solid{background:var(--hero)}
+.nav,.hero-back,.word,.hero-front{transition:background-color .7s,color .7s}
 .nav.on-violet{background:var(--violet);color:#fff}
 .logo{font-weight:800;font-size:1.3rem;letter-spacing:-.03em;text-decoration:none}
 .nav-links{display:flex;gap:24px;align-items:center;font-weight:600;font-size:1rem}
@@ -47,15 +50,23 @@ h3{font-size:1.6rem;font-weight:700;line-height:1.15;letter-spacing:-.01em}
 /* hero */
 .hero{height:460svh;position:relative}
 .hero-back,.hero-front{position:sticky;top:0;height:100svh}
-.hero-back{z-index:0;margin-bottom:-100svh;overflow:hidden}
-.hero-back .word{top:21svh}
-.hero-front{z-index:2;display:flex;align-items:flex-end;justify-content:space-between;padding:0 var(--pad) 34px}
+.hero-back{z-index:0;background:var(--hero);margin-bottom:-100svh;overflow:hidden}
+.hero-back .word{top:17svh;color:var(--hero-word)}
+.role{font:400 clamp(1.9rem,3.1vw,3rem)/1 var(--display);text-transform:uppercase;letter-spacing:0;margin-bottom:8px}
+#capA{grid-area:1/1;max-width:17em;align-self:end}
+.turn{display:flex;gap:8px;margin-top:16px}
+.turn button{width:42px;height:42px;border-radius:9px;background:var(--ink);color:#fff;font-size:1.6rem;line-height:1;text-align:center}
+.turn button:hover{background:#fff;color:var(--ink)}
+.still{position:absolute;left:50%;bottom:1.5svh;height:89svh;transform:translateX(-50%);z-index:-1;transition:opacity .35s}
+.live .still{opacity:0;visibility:hidden}
+@media (max-width:700px){.still{height:67svh;bottom:23svh}}
+.hero-front{z-index:2;color:var(--hero-ink);display:flex;align-items:flex-end;justify-content:space-between;padding:0 var(--pad) 34px}
 .hero-cap{display:grid;font-weight:700;font-size:1.15rem;line-height:1.2;letter-spacing:-.01em}
 .hero-cap p{grid-area:1/1;align-self:end}
-#capB{visibility:hidden;justify-self:start;background:#fff;padding:9px 13px 6px;margin:0 0 -6px -13px;border-radius:9px}
+#capB{visibility:hidden;justify-self:start;background:#fff;color:var(--ink);padding:9px 13px 6px;margin:0 0 -6px -13px;border-radius:9px}
 .squares{display:flex;gap:8px}
 .squares a{width:42px;height:42px;border-radius:9px;background:var(--ink);display:grid;place-items:center}
-.squares a:hover{background:var(--violet)}
+.squares a:hover{background:#fff}.squares a:hover svg{fill:var(--ink)}
 .squares svg{width:22px;fill:#fff}
 .cursor-tag{position:fixed;left:0;top:0;z-index:15;width:66px;height:66px;border-radius:50%;background:#fff;color:var(--ink);display:grid;place-items:center;font-weight:700;pointer-events:none;opacity:0;box-shadow:0 2px 14px rgba(23,19,31,.18)}
 .cursor-tag.show{opacity:1}
@@ -212,7 +223,7 @@ figcaption b{font-size:1rem}
   .timeline li{grid-template-columns:1fr}
   .skills{grid-template-columns:1fr}
   .contact{height:auto;min-height:0}.contact .word{align-self:start;margin-top:84px}.contact .word svg{height:17svh}
-  .hero-cap br{display:none}
+  .role{font-size:1.8rem}#capA{max-width:11.5em}.in-hero .nav-links{color:var(--ink)}.in-hero:has(.open){color:var(--ink)}
   .contact-ui{padding-top:calc(84px + 41svh);padding-bottom:22px}.btn{width:100%}.contact-links{width:100%}
   .lightbox{grid-template-columns:1fr 1fr;padding:66px 14px 16px}.lb-stage{grid-column:1/-1;grid-row:1}.lb-arrow{grid-row:2}.lb-next{justify-self:end}
 }

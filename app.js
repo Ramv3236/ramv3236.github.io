@@ -309,12 +309,28 @@ function onScroll() {
   const swap = clamp((p - .16) / .06);
   capA.style.opacity = 1 - swap; capA.style.visibility = swap >= 1 ? "hidden" : "";
   capB.style.opacity = swap; capB.style.visibility = swap <= 0 ? "hidden" : "visible";
-  nav.classList.toggle("solid", scrollY > vh * .06);
+  nav.classList.toggle("solid", scrollY > vh * .06); nav.classList.toggle("in-hero", scrollY < hero.offsetHeight - 40);
   nav.classList.toggle("on-violet", contact.getBoundingClientRect().top < 60);
   let sec = sections[0];
   for (const s of sections) if (s.getBoundingClientRect().top < vh * .45) sec = s;
   $$("a", links).forEach(a => a.getAttribute("href") === "#" + sec.id ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"));
 }
+/* hero slider: the 3D stage says which character is in front, the page follows */
+const slides = [
+  { role: "Video editor", text: "Ads, brand films and reels, cut in Hyderabad.", bg: "#6a3df5", word: "#8d6bff", ink: "#ffffff" },
+  { role: "Graphic designer", text: "Carousels, posters and thumbnails people stop for.", bg: "#f6b92f", word: "#ffd56b", ink: "#17131f" },
+  { role: "AI filmmaker", text: "AI UGC reels and generated shots, finished by hand.", bg: "#f2603b", word: "#ff8867", ink: "#ffffff" },
+];
+let slideI = 0;
+function setSlide(i) {
+  slideI = i; const s = slides[i], st = document.documentElement.style;
+  st.setProperty("--hero", s.bg); st.setProperty("--hero-word", s.word); st.setProperty("--hero-ink", s.ink);
+  $("#role").textContent = s.role; $("#roleText").textContent = s.text;
+}
+setSlide(0);
+addEventListener("site:slide", e => setSlide(e.detail.i));
+const turnBy = d => window.__go ? window.__go(d) : setSlide((slideI + d + 3) % 3);
+$("#prev").onclick = () => turnBy(-1); $("#next").onclick = () => turnBy(1);
 addEventListener("site:words", () => { letters = $$("text", word); onScroll(); });
 addEventListener("scroll", onScroll, { passive: true });
 addEventListener("resize", onScroll);
